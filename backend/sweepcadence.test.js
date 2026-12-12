@@ -34,6 +34,18 @@ const {PERIOD_MS,createSweepCadence,quotaError,createQuotaBackoff}=require('./sw
   assert.equal(quotaError({reason:'8 RESOURCE_EXHAUSTED: Quota exceeded.'}),true);
   assert.equal(quotaError({message:'8 RESOURCE_EXHAUSTED'}),true);
   assert.equal(quotaError({code:'normal'}),false);
+  // Every statically named maintenanceSweep caller must have a defined cadence,
+  // including feature-gated reporting jobs that may be disabled in production.
+  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'server.js'),'utf8');
+  for(const match of source.matchAll(/maintenanceSweep\(['"]([^'"]+)['"]/g)) {
+    assert.ok(Number.isFinite(PERIOD_MS[match[1]]), 'missing cadence: '+match[1]);
+  }
+  for(const name of ['operatorFeeEvidence','operatorMonthlyFeeEvidence']){
+    assert.equal(PERIOD_MS[name],60_000);
+    assert.equal((await clock.run(name,f,now)).ok,true);
+    assert.equal((await clock.run(name,f,now+59_999)).skipped,'cadence');
+    assert.equal((await clock.run(name,f,now+60_000)).ok,true);
+  }
   const backoff=createQuotaBackoff();
   assert.equal(backoff.blocked(now),false);
   assert.equal(backoff.failure(now),now+5*60_000);
