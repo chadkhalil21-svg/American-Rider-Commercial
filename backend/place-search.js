@@ -132,27 +132,31 @@ async function searchPlaces(query,near,limit=6){
   if(!primary)return [];
   const n=near&&validCoord(Number(near.lat),Number(near.lng))?{lat:Number(near.lat),lng:Number(near.lng)}:null;
   const max=clamp(Number(limit)||6,1,8);
+  // HERE responses never enter a shared cache or shared pending promise.
+  // Contractual rights and response cache headers are not assumed.
+  if(primary.name==='here')return annotateProximity((await invoke(primary,q,n,max)).items,n);
   const ck=cacheKey(q,n,max,primary.name);
   const hit=cache.get(ck);
-  if(hit&&Date.now()-hit.at<CACHE_TTL_MS)return hit.items;
-  if(inflight.has(ck))return inflight.get(ck);
-  const work=(async()=>{
-    const result=await invoke(primary,q,n,max);
-    // Successful empty results are authoritative. No speculative paid lookup.
-    let items=result.items;
-    if(!result.ok){
-      const hereKey=primary.name!=='here'&&process.env.AR_HERE_AUTOCOMPLETE_FALLBACK==='1'
-        ?readKey('HERE_API_KEY'):null;
-      if(hereKey&&allowExceptionalHere())items=(await here(q,n,max,hereKey)).items;
-    }
-    items=annotateProximity(items,n);
-    if(result.ok){
-      cache.set(ck,{at:Date.now(),items});
-      if(cache.size>MAX_CACHE)cache.delete(cache.keys().next().value);
-    }
-    return items;
-  })();
-  inflight.set(ck,work);
-  try{return await work;}finally{inflight.delete(ck);}
+  if(hit&&Date.now()-hit.at<CACHE_TTL_MS)return annotateProximity(hit.items,n);
+  let work=inflight.get(ck);
+  if(!work){
+    work=(async()=>{
+      const result=await invoke(primary,q,n,max);
+      if(result.ok){
+        cache.set(ck,{at:Date.now(),items:result.items});
+        if(cache.size>MAX_CACHE)cache.delete(cache.keys().next().value);
+      }
+      return result;
+    })();
+    inflight.set(ck,work);
+  }
+  let result;
+  try{result=await work;}finally{if(inflight.get(ck)===work)inflight.delete(ck);}
+  // Successful empty results remain authoritative. A failed shared Photon lookup
+  // may start a separately rate-limited HERE request for each original caller.
+  if(result.ok)return annotateProximity(result.items,n);
+  const hereKey=process.env.AR_HERE_AUTOCOMPLETE_FALLBACK==='1'?readKey('HERE_API_KEY'):null;
+  if(hereKey&&allowExceptionalHere())return annotateProximity((await here(q,n,max,hereKey)).items,n);
+  return [];
 }
 module.exports={searchPlaces,normalizeSuggestion,normalizePhoton,privatePhotonEndpoint,selectedPrimary,annotateProximity};
