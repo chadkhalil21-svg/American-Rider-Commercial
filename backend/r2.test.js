@@ -1,3 +1,4 @@
+/* global Response:readonly */
 const assert = require('node:assert/strict');
 
 // Configure before loading the module because env values are intentionally captured at boot.
@@ -34,5 +35,34 @@ const r2 = require('./r2');
   assert.deepEqual(bad, { ok: false, code: 'unsupported_type' });
   const read = await r2.readUrl(lost.key);
   assert.match(read, /X-Amz-Signature=/);
+  // A client can rewrite its original key while the grant is alive, but it
+  // cannot rewrite the server-only digest key used as qualification evidence.
+  let uploaded=Buffer.from('original'), writes=[];
+  const fetcher=async(url,opts={})=>{
+    if(opts.method==='PUT'){writes.push({url,bytes:Buffer.from(opts.body)});return new Response(null,{status:200});}
+    return new Response(uploaded,{headers:{'content-type':'image/jpeg'}});
+  };
+  const first=await r2.sealDocument({uid:'user_A',kind:'insurance',key:a.key,fetcher});
+  assert(first.ok);
+  assert.match(first.key,/^operator-documents\/user_A\/sealed\/insurance-[a-f0-9]{64}$/);
+  assert.equal(r2.owns(first.key,'user_A','operator-document'),true);
+  assert.equal(r2.owns(first.key,'user_B','operator-document'),false);
+  const again=await r2.sealDocument({uid:'user_A',kind:'insurance',key:a.key,fetcher});
+  assert.equal(again.key,first.key);
+  uploaded=Buffer.from('replacement');
+  const changed=await r2.sealDocument({uid:'user_A',kind:'insurance',key:a.key,fetcher});
+  assert(changed.ok);assert.notEqual(changed.key,first.key);
+  assert.equal(writes[0].bytes.toString(),'original');
+  assert.equal((await r2.sealDocument({uid:'user_A',kind:'insurance',key:first.key,fetcher})).ok,false);
+  assert.equal((await r2.sealDocument({uid:'user_B',kind:'insurance',key:a.key,fetcher})).ok,false);
+  assert.equal((await r2.sealDocument({uid:'user_A',kind:'license',key:a.key,fetcher})).ok,false);
+  const tooLarge=await r2.sealDocument({uid:'user_A',kind:'insurance',key:a.key,
+    fetcher:async()=>new Response('x',{headers:{'content-length':String(6*1024*1024)}})});
+  assert.equal(tooLarge.code,'document_too_large');
+  const streamed=await r2.sealDocument({uid:'user_A',kind:'insurance',key:a.key,
+    fetcher:async()=>new Response(Buffer.alloc(5*1024*1024+1))});
+  assert.equal(streamed.code,'document_too_large');
+  const server=require('node:fs').readFileSync(require('node:path').join(__dirname,'server.js'),'utf8');
+  assert(server.includes('const objectKey = sealed.key;') && server.includes('documentDigest: sealed.digest'));
   console.log('R2 private storage tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });
