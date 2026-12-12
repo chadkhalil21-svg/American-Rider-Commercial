@@ -6,6 +6,9 @@
 const { PERIOD_MS } = require('./sweepcadence');
 const COLLECTION = 'system_maintenance_cadence';
 const FAILED_RETRY_MS = 5 * 60_000;
+// Per database/process: only cache a shared decision that says NOT due.
+// A cold instance always consults the durable store; due work still claims a transaction.
+const skipByDb = new WeakMap();
 async function durableMaintenance({ db, name, work, now = Date.now() }) {
   const period = PERIOD_MS[name];
   if (!db || typeof db.runTransaction !== 'function')
@@ -13,6 +16,12 @@ async function durableMaintenance({ db, name, work, now = Date.now() }) {
   if (!Number.isSafeInteger(now) || !Number.isFinite(period) || period < 60_000 ||
       typeof work !== 'function')
     throw new Error('Invalid durable maintenance task');
+  let cache = skipByDb.get(db);
+  if (!cache) { cache = new Map(); skipByDb.set(db, cache); }
+  const cached = cache.get(name);
+  if (cached && now >= cached.checkedAt && now < cached.nextDueAt)
+    return { ok: true, skipped: 'cadence', nextDueAt: cached.nextDueAt };
+  cache.delete(name);
   const ref = db.collection(COLLECTION).doc(name);
   const result = await db.runTransaction(async tx => {
     const snap = await tx.get(ref);
@@ -28,8 +37,10 @@ async function durableMaintenance({ db, name, work, now = Date.now() }) {
     tx.set(ref, { lastAttemptAt: now }, { merge: true });
     return { due: true };
   });
-  if (!result.due)
+  if (!result.due) {
+    cache.set(name, { checkedAt: now, nextDueAt: result.nextDueAt });
     return { ok: true, skipped: 'cadence', nextDueAt: result.nextDueAt };
+  }
   const outcome = await work();
   // Most optional jobs return a status object. A provider failure is not a
   // successful sweep; back off five minutes then retry automatically.

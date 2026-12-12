@@ -94,7 +94,21 @@ async function resolveTollsUncached(from, to, { departureTime = 'any' } = {}) {
 // duration, and verified toll charge together. This is a LAST-RESORT routing
 // authority, not a straight-line guess or an assumption that tolls are zero.
 // Keep this separate from map route geometry: HERE summary is not a road polyline.
+// Coalesce only simultaneous, identical route requests. Never retain completed
+// route data, round coordinates, or reuse a result for a different direction.
+const routeInflight = new Map();
 async function verifiedHereRoute(from, to) {
+  if (![from?.lat, from?.lng, to?.lat, to?.lng].every(Number.isFinite)) return null;
+  const identity = [from.lat, from.lng, to.lat, to.lng].join('|');
+  let pending = routeInflight.get(identity);
+  if (pending) return structuredClone(await pending);
+  if (routeInflight.size >= 256) return verifiedHereRouteUncached(from, to);
+  pending = verifiedHereRouteUncached(from, to);
+  routeInflight.set(identity, pending);
+  try { return structuredClone(await pending); }
+  finally { routeInflight.delete(identity); }
+}
+async function verifiedHereRouteUncached(from, to) {
   const key = readKey('HERE_API_KEY');
   if (!key || ![from?.lat, from?.lng, to?.lat, to?.lng].every(Number.isFinite)) return null;
   const params = new URLSearchParams({
