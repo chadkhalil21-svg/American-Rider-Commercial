@@ -1,0 +1,44 @@
+name: Dependency scope audit (review only)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/dependency-scope-audit-review.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Audit lockfiles without installing or executing dependency scripts
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/dependency-audit"
+          status=0
+          audit() {
+            local label="$1"
+            shift
+            local dest="$RUNNER_TEMP/dependency-audit/$label.json"
+            npm audit --json --ignore-scripts --registry=https://registry.npmjs.org "$@" > "$dest"
+            local rc=$?
+            node -e 'const a=require(process.argv[1]); if(a.error || !a.metadata?.vulnerabilities){console.error("audit unavailable", a.error?.code || "missing metadata");process.exit(2)}; console.log(JSON.stringify({summary:a.metadata.vulnerabilities,findings:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,isDirect:v.isDirect,range:v.range,via:v.via,fixAvailable:v.fixAvailable}))},null,2))' "$dest" || status=2
+            if [ "$rc" -gt 1 ]; then status=2; fi
+          }
+          audit root-all
+          audit root-runtime --omit=dev
+          audit backend-all --prefix backend
+          audit backend-runtime --prefix backend --omit=dev
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-scope-audit
+          path: ${{ runner.temp }}/dependency-audit/*.json
+          retention-days: 3
