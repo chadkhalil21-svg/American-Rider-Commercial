@@ -152,6 +152,19 @@ async function sweepMonitor({ now = Date.now() } = {}) {
     // escalated non-emergency case MUST NOT suppress a later request for help.
     if (m.state === 'emergency') {
       report.activeEscalations = (report.activeEscalations || 0) + 1;
+      // Only retry incidents created with the delivery ledger; legacy incidents
+      // have unknown delivery history and must not be blindly re-notified.
+      const d = m.delivery;
+      if (d && (!m.caseNo || !d.travelerAccepted || !d.operatorAccepted)) {
+        if (now >= Number(d.nextAttemptAt || 0)) {
+          const result = await retryEmergency(db, ride, now);
+          if (result) recordEmergencyDelivery(report, ride.id, result.caseNo, result);
+        } else {
+          recordEmergencyDelivery(report, ride.id, m.caseNo, {
+            recorded: true, notifications: [!!d.travelerAccepted, !!d.operatorAccepted],
+          });
+        }
+      }
       continue;
     }
     if (m.travelerReply === 'help') {
@@ -507,6 +520,7 @@ function recordEmergencyDelivery(report, rideId, caseNo, delivery) {
 }
 
 async function raiseEmergency(db, ride, { now, caseNo, note, from }) {
+  const incidentKey = monitorIncidentKey(ride, true);
   const recorded = await write(db, ride.id, {
     monitor: {
       state: 'emergency',
@@ -514,6 +528,7 @@ async function raiseEmergency(db, ride, { now, caseNo, note, from }) {
       note: note || null,
       raisedBy: from,
       raisedAt: now,
+      delivery: { incidentKey, travelerAccepted: false, operatorAccepted: false, attempts: 1, nextAttemptAt: now + 60_000 },
       // What the emergency screen shows and a dispatcher is told, captured at this instant
       // rather than looked up later when the vehicle has moved.
       position: { lat: ride.opLat ?? null, lng: ride.opLng ?? null, at: ride.opAt ?? now },
@@ -535,10 +550,70 @@ async function raiseEmergency(db, ride, { now, caseNo, note, from }) {
       data: { screen: '/emergency', rideId: ride.id, tripNo: ride.tripNo || '', emergency: true },
     }),
   ]);
-  return {
-    recorded, notifications: results.map(r =>
-      r.status === 'fulfilled' && r.value?.ok === true),
-  };
+  const notifications = results.map(r => r.status === 'fulfilled' && r.value?.ok === true);
+  const saved = recorded && await recordEmergencyResult(db, ride.id, incidentKey, caseNo, notifications);
+  return { recorded: !!saved, notifications };
+}
+
+// Merge only delivery acknowledgements for the SAME incident. A late provider
+// response cannot resurrect a closed incident or replace a newer emergency.
+async function recordEmergencyResult(db, rideId, incidentKey, caseNo, notifications) {
+  try {
+    const ref = db.collection('rides').doc(rideId);
+    return await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      const m = snap.exists ? snap.data().monitor : null;
+      if (m?.state !== 'emergency' || m.delivery?.incidentKey !== incidentKey) return false;
+      tx.update(ref, { monitor: { ...m, caseNo: m.caseNo || caseNo || null, delivery: {
+        ...m.delivery,
+        travelerAccepted: !!(m.delivery.travelerAccepted || notifications[0]),
+        operatorAccepted: !!(m.delivery.operatorAccepted || notifications[1]),
+      } } });
+      return true;
+    });
+  } catch { return false; }
+}
+
+// Claim a retry before network calls. Retry only unaccepted pushes and use the
+// original stable ticket key. Provider acceptance does not mean phone delivery.
+async function retryEmergency(db, ride, now) {
+  let claim;
+  try {
+    const ref = db.collection('rides').doc(ride.id);
+    claim = await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const live = snap.data(), m = live.monitor || {}, d = m.delivery;
+      if (!['accepted', 'arrived', 'onboard'].includes(live.status) ||
+          m.state !== 'emergency' || !d || d.incidentKey !== ride.monitor?.delivery?.incidentKey ||
+          live.travelerUid !== ride.travelerUid || live.operatorId !== ride.operatorId ||
+          now < Number(d.nextAttemptAt || 0) || (m.caseNo && d.travelerAccepted && d.operatorAccepted)) return null;
+      const attempts = Math.min(30, Number(d.attempts || 1) + 1);
+      tx.update(ref, { monitor: { ...m, delivery: { ...d, attempts,
+        nextAttemptAt: now + Math.min(15, 2 ** Math.min(attempts - 2, 4)) * 60_000 } } });
+      return { ...live, id: ride.id };
+    });
+  } catch {
+    return { caseNo: ride.monitor.caseNo, recorded: false,
+      notifications: [!!ride.monitor.delivery.travelerAccepted, !!ride.monitor.delivery.operatorAccepted] };
+  }
+  if (!claim) return null;
+  const m = claim.monitor, d = m.delivery;
+  const body = 'Open American Rider to call 911. Your location and vehicle details are on screen.';
+  const sendTo = uid => notify({ uid, kind: 'check_in', title: 'Emergency assistance', body,
+    data: { screen: '/emergency', rideId: claim.id, tripNo: claim.tripNo || '', emergency: true } });
+  const outcomes = await Promise.allSettled([
+    m.caseNo ? Promise.resolve(m.caseNo) : openCase(db, claim, {
+      now, why: m.note || 'Retry of recorded emergency assistance request.', urgent: true,
+      incidentKey: d.incidentKey,
+    }),
+    d.travelerAccepted ? Promise.resolve({ ok: true }) : Promise.resolve().then(() => sendTo(claim.travelerUid)),
+    d.operatorAccepted ? Promise.resolve({ ok: true }) : Promise.resolve().then(() => sendTo(claim.operatorId)),
+  ]);
+  const caseNo = outcomes[0].status === 'fulfilled' ? outcomes[0].value : null;
+  const notifications = outcomes.slice(1).map(r => r.status === 'fulfilled' && r.value?.ok === true);
+  const recorded = await recordEmergencyResult(db, claim.id, d.incidentKey, caseNo, notifications);
+  return { caseNo, recorded, notifications };
 }
 
 // A stable case per *incident*, not per ride forever. A new monitored episode
@@ -554,7 +629,7 @@ function monitorIncidentKey(ride, urgent) {
   return `route-monitor-${digest}`;
 }
 
-async function openCase(db, ride, { now, why, urgent }) {
+async function openCase(db, ride, { now, why, urgent, incidentKey }) {
   try {
     const filed = await fileTicket({
       uid: ride.travelerUid,
@@ -563,7 +638,7 @@ async function openCase(db, ride, { now, why, urgent }) {
       // The ticket service already supports stable incident keys. Use it so a
       // failed monitor-state write/retry reuses the SAME case, rather than
       // opening another case for each one-minute safety sweep.
-      idempotencyKey: monitorIncidentKey(ride, urgent),
+      idempotencyKey: incidentKey || monitorIncidentKey(ride, urgent),
       category: 'safety',
       reason: 'Route monitoring',
       // Support stores one structured Travel reference; a bare string makes

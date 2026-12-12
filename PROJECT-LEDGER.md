@@ -1,3 +1,9 @@
+## 12 December 2026 | Emergency delivery recovery and acceptance regression — candidate only
+
+Latest enrollment candidate a56a731 failed two campaigns on acceptance.test.js expecting obsolete two-argument qualificationChecks call. Updated the assertion to require explicit paid acceptance context. Emergency monitor now records incident-specific provider acceptance and case status, retries missing results with the same ticket key, claims retries transactionally with bounded backoff, preserves successful recipient acknowledgements, and does not infer delivery from provider acceptance. Legacy incident history is not assumed. Added recovery and no-repeat tests. Initial incident creation concurrency, terminal-Travel recovery and signed-device delivery evidence remain separate. No native change or deployment. See #456.
+
+---
+
 ## 12 December 2026 | Reduce redundant qualification work — candidate only
 
 Routine qualification now checks account status without a Stripe network request; paid duty and acceptance still require payout readiness. Complete structured qualifying insurance evidence no longer fails merely because a duplicate summary is missing or unreadable. Explicit adverse summary evidence, actual statutory thresholds, all structured identity/vehicle/use/date checks and independent carrier verification remain enforced. Added regression assertions for absent/unreadable summary versus absent actual coverage, and enrollment versus paid duty. No new document type, provider fee, native build, production deployment or market activation. Fresh CI and independent review required. See #456.
