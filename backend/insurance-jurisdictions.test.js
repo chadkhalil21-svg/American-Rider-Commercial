@@ -11,7 +11,10 @@ for(let pass=0;pass<2;pass++){
  assert.equal(fl.loggedOn.propertyDamage,25000);
  assert.equal(fl.ride.primaryLiabilityMinDollars,1000000);
  assert.match(fl.policyUse,/commercial livery.*for-hire/i);
- assert.match(fl.script,/commercial livery.*for-hire passenger policy/i);
+ assert.match(fl.script,/existing insurance, an endorsement, or a vehicle-owner or fleet policy/i);
+ assert.match(fl.script,/No separate policy purchase is necessary/i);
+ assert.match(fl.script,/specifically for American Rider, not solely for another platform/i);
+ assert.match(fl.script,/independently verified coverage is restored/i);
  assert.match(fl.script,/cancellation, nonrenewal and coverage changes/i);
  assert.match(fl.script,/declarations page/i);
  assert.match(fl.script,/immediately prevents me from commencing operations or accepting new Travel/i);
