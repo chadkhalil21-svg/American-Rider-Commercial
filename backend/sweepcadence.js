@@ -8,6 +8,10 @@ const PERIOD_MS = Object.freeze({
   insuranceMonitoring: 30 * 60_000,
   founderMarketIntent: 10 * 60_000, // at most 3 admission reads every ten minutes while intent is pending
   operatorFees: 6 * 60 * 60_000,
+  // Preserve one-minute polling for pending/paginated provider evidence until
+  // backlog throughput is measured. Both jobs remain separately feature-gated.
+  operatorFeeEvidence: 60_000,
+  operatorMonthlyFeeEvidence: 60_000,
   recruiterBankPayouts: 60 * 60_000, // optional due-only, no second scheduler
   recruiterAccrual: 60_000, // only when the paid program is actually commissioned
   recruiterRelease: 60_000, // bounded due queue; single index, zero reads while disabled
