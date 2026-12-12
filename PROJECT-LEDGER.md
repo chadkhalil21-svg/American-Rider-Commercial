@@ -1,3 +1,9 @@
+## 12 December 2026 | Flexible existing insurance guidance — source candidate only
+
+Founder discussion identified avoidable wording requiring a standalone policy. The candidate revises server-delivered broker guidance to expressly recognize independently verified qualifying existing, endorsed, vehicle-owner and fleet policies. No duplicate purchase is required where coverage of the Operator and vehicle specifically for American Rider meets every applicable period and limit. Existing qualification and continuing insurer verification are unchanged; the existing qualification tests already recognize listed drivers and TNC endorsements. No Uber/Lyft-only insurance is accepted for American Rider. The separate Florida statutory TNC lapse/deficiency obligation remains an outstanding external requirement. Build 60, Apple submission, native app source, payments and service admission are unchanged. Candidate regression tests cover the public broker guidance and retained limits. CI, deployment and signed-device confirmation remain unverified at this entry. See `docs/decisions/insurance-coverage-options-20261212.md`.
+
+---
+
 ## 12 November 2026 | APPLE EXPEDITED REVIEW ACCEPTED — Build 60 Waiting for Review
 
 **MOST RECENT founder-provided provider evidence:** 12 Nov 19:19 EST, App Store Connect iOS 1.0 submission AND app item **1.0.0 (60)** both `Waiting for Review`, after founder revised/saved Review Notes, used `Update Review` and clicked `Resubmit to App Review`. The prior `Rejected`/`Unresolved Issues` state is HISTORICAL. 12 Nov 20:09 EST, authenticated Apple Developer expedited-review page explicitly displays **“We’ll expedite review for American Rider.”** Apple further says if this review is rejected, the next resubmission goes back into the expedited queue without another request. **Expedited status verified; Apple's actual review, approval, public publication NOT YET verified.**
