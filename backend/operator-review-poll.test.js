@@ -10,5 +10,5 @@ assert(s.includes("AppState.currentState === 'active'"),'Do not poll while backg
 assert(s.includes("if (state === 'active') void check()"),'Refresh when app resumes');
 assert(s.includes('onPress={() => { void check(true); }}'), 'Explicit user-initiated status refresh must give a visible result');
 const accept=fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
-assert(accept.includes('qualificationChecks(uid, u)'), 'Paid acceptance still requires up-to-date eligibility');
+assert(accept.includes("qualificationChecks(uid, u, 'accept')"), 'Paid acceptance still requires up-to-date eligibility');
 console.log('PASS: under-review vendor reads limited to 10-minute foreground checks, explicit refresh and safe acceptance retained');

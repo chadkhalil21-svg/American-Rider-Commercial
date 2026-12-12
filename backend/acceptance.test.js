@@ -215,7 +215,7 @@ const accept = (db, extra = {}) => acceptOffer({ db, uid: 'op', rideId: 'r1', ex
   const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
   const route = (server.match(/app\.post\('\/travel\/accept'[\s\S]*?\n\}\);/) || [''])[0];
   check('POST /travel/accept exists and requires sign-in', /app\.post\('\/travel\/accept', requireAuth/.test(server));
-  check('it runs the network checks (Firebase account, Stripe) before the transaction', /qualificationChecks\(uid, u\)/.test(route));
+  check('it runs the network checks (Firebase account, Stripe) before the transaction', /qualificationChecks\(uid, u, 'accept'\)/.test(route));
   const qc = (server.match(/async function qualificationChecks[\s\S]*?\n\}/) || [''])[0];
   check('…which ask Firebase Auth and Stripe', /accountDisabled\(uid\)/.test(qc) && /connectAccountStatus\(/.test(qc));
   check('it commits through acceptOffer', /acceptOffer\(/.test(route));

@@ -14,6 +14,14 @@ for(let round=1;round<=2;round++){
  const review=read('app/operator/review.tsx');
  const server=read('backend/server.js');
  const data=read('src/data.ts');
+ const config=require('./insurance-jurisdictions').publicConfig(require('./insurance-jurisdictions').forState('FL'));
+ assert.match(config.script,/No separate policy purchase is necessary/);
+ assert.match(config.script,/endorsement, or a vehicle-owner or fleet policy/);
+ assert.match(config.script,/specifically for American Rider, not solely for another platform/);
+ assert.match(config.script,/does not currently provide a master policy to fill coverage gaps/);
+ assert.match(config.script,/\$1,000,000 primary liability/);
+ assert.match(config.script,/independently verified coverage is restored/);
+ assert.equal(config.limits.ridePrimaryLiability,1000000);
  assert.match(insurance,/insRequirementsHeadline/,'show requirements without expanding');
  assert.match(insurance,/insFloridaRequirementsShort/,'show basic statutory amounts');
  assert.ok(insurance.indexOf('insRequirementsHeadline') < insurance.indexOf('insCompareHeadline'),
