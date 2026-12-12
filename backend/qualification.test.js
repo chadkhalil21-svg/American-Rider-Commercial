@@ -440,7 +440,28 @@ const codes = (a) => a.blockers.map((b) => b.code);
     const ops = require('./ops');
     const routes = {};
     const fakeApp = { get: (p, ...h) => (routes[`GET ${p}`] = h[h.length - 1]), post: (p, ...h) => (routes[`POST ${p}`] = h[h.length - 1]) };
-    const u = cleanUser();
+    // This route intentionally uses the wall clock, unlike the fixed-clock unit cases.
+    // Keep only its synthetic documents, screening and independent insurance evidence current.
+    const routeNow = Date.now();
+    const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+    const expiry = day(routeNow + 365 * 864e5);
+    const effective = day(routeNow - 30 * 864e5);
+    const u = cleanUser({
+      screening: { decision: 'pass', recheckDue: routeNow + 365 * 864e5 },
+      insuranceDisclosure: { version: DISCLOSURE_VERSION, at: routeNow - 1000 },
+      insuranceMonitoring: {
+        status: 'verified_active', source: 'verified_broker',
+        lastVerifiedAt: routeNow - 1000, nextVerificationDueAt: routeNow + 30 * 864e5,
+      },
+    });
+    for (const document of Object.values(u.documents)) {
+      document.expiry = expiry;
+      document.evidence.fields.expiry = expiry;
+    }
+    u.documents.insurance.evidence.insurance.effectiveDate = effective;
+    u.documents.insurance.evidence.insurance.expirationDate = expiry;
+    const preReview = assessOperator({ user: u, now: routeNow, liveMoney: true, ...OK });
+    check('10. synthetic route evidence is current before the held document', preReview.qualified, JSON.stringify(preReview.blockers));
     u.documents.license = { ...u.documents.license, verdict: 'review', reasons: ['Glare over the number.'] };
     const db = fakeDb({ users: { op: u }, operators: {} });
     ops.mount(fakeApp, { urlencoded: () => () => {} }, { db: () => db, checks: async () => OK, liveMoney: () => true });
@@ -480,7 +501,7 @@ const codes = (a) => a.blockers.map((b) => b.code);
       entries[0].before?.readerVerdict === 'review' && entries[0].after?.verdict === 'accept' && entries[0].note === body.note && entries[0].at > 0);
     check('10. the reader\'s verdict is kept beside the decision, not overwritten',
       db.data.users.op.documents.license.verdict === 'review' && db.data.users.op.documents.license.decision.by === 'alice');
-    check('10. resolving the last held item qualified the operator on the spot', db.data.users.op.qualification.status === 'qualified');
+    check('10. resolving the last held item qualified the operator on the spot', db.data.users.op.qualification.status === 'qualified', JSON.stringify(db.data.users.op.qualification));
 
     const susp = res();
     await routes['POST /ops/operators/suspension']({ headers: { cookie }, body: { uid: 'op', action: 'suspend', note: 'Safety report under investigation.' } }, susp);
