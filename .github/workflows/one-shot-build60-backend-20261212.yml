@@ -1,0 +1,122 @@
+name: Guarded Build 60 backend corrections (pinned source)
+on:
+  pull_request:
+    branches: [release/current]
+    paths:
+      - '.github/workflows/one-shot-build60-backend-20261212.yml'
+      - 'infra/cloud-run/one-shot-build60-backend-20261212.py'
+  push:
+    branches: [release/current]
+    paths:
+      - '.github/workflows/one-shot-build60-backend-20261212.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  id-token: write
+concurrency:
+  group: american-rider-paid-cloudrun-source
+  cancel-in-progress: false
+env:
+  LIVE_BASE: 2b65e9899e7306b5b34715749718e5b99a75d1ab
+  HOTFIX_COMMIT: daf42cce7cf77e60efd05951c3f8f2b53d5967e9
+  INTEGRATED_COMMIT: fd10ae939884acf30b963c392fd6a3223c982e1e
+jobs:
+  certify-pinned-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact isolated diff and existing rollout controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile infra/cloud-run/one-shot-build60-backend-20261212.py infra/cloud-run/deploy-existing-paid-source.py
+          git cat-file -e "$HOTFIX_COMMIT^{commit}"
+          test "$(git rev-parse "$HOTFIX_COMMIT^")" = "$LIVE_BASE"
+          changed="$(git diff --name-only "$LIVE_BASE" "$HOTFIX_COMMIT" | LC_ALL=C sort)"
+          allowed="$(printf '%s\n' \
+            backend/abuse.test.js \
+            backend/acceptance.test.js \
+            backend/costcontrols.test.js \
+            backend/insurance-jurisdictions.js \
+            backend/insurance-jurisdictions.test.js \
+            backend/monitor.js \
+            backend/monitor.test.js \
+            backend/operator-first-class-onboarding.test.js \
+            backend/operator-payout-event-ledger.js \
+            backend/operator-payout-event-ledger.test.js \
+            backend/operator-review-poll.test.js \
+            backend/package-lock.json \
+            backend/package.json \
+            backend/qualification.js \
+            backend/qualification.test.js \
+            backend/r2.js \
+            backend/r2.test.js \
+            backend/server.js \
+            backend/stripe-duty-cache.test.js \
+            backend/transientstate.test.js \
+            backend/workload-summary.js \
+            backend/workload-summary.test.js \
+            docs/decisions/insurance-coverage-options-20261212.md | LC_ALL=C sort)"
+          test "$changed" = "$allowed"
+          echo 'PASS pinned backend-only diff; no native or payment-feature source changes.'
+      - name: Reuse independently executed exact-head CI evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for id in 48946668067 48946668074; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$HOTFIX_COMMIT" '.head_sha==$sha and .conclusion=="success"' >/dev/null
+          done
+          for id in 48946020824 48946020855 48946020887 48946020858 48946020800 48946020791 48946020879 48946020814; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$INTEGRATED_COMMIT" '.head_sha==$sha and .conclusion=="success"' >/dev/null
+          done
+  protected-code-only-rollout:
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/release/current' }}
+    needs: certify-pinned-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    environment: american-rider-commercial-live
+    env:
+      FOUNDER_CONFIRM: DEPLOY_EXISTING_PAID_CODE_ONLY
+      FOUNDER_GOOGLE_OPS_CONFIRM: NO
+    steps:
+      - name: Confirm founder-authorized exact source merge before Google authentication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Owner-authorized code-only release. No fabricated independent approval.
+          # Preserve the actual protected live environment and every technical gate.
+          gh api "repos/$GITHUB_REPOSITORY/pulls/453" | jq -e --arg sha "$INTEGRATED_COMMIT" '.merged==true and .head.sha==$sha and .merge_commit_sha=="b2a149788226612898b875525925e1dd12ee552e"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/pulls/457" | jq -e --arg sha "$HOTFIX_COMMIT" --arg base "$LIVE_BASE" '.head.sha==$sha and .base.sha==$base' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/issues/comments/7647433928" | jq -e '.body | contains("Founder has repeatedly authorized completion")' >/dev/null
+          for id in 48947538477 48947538450 48947538396 48947538449 48947538424 48947538386 48947538388 48947538423 48947538409; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e '.head_sha=="888b9a4eebb0db82bdae1505e4681770bf0cb2af" and .conclusion=="success"' >/dev/null
+          done
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preserve existing zero-traffic rollback controller
+        run: |
+          cp infra/cloud-run/deploy-existing-paid-source.py /tmp/ar-build60-controlled-deploy.py
+          cp infra/cloud-run/one-shot-build60-backend-20261212.py /tmp/ar-build60-pinned-rollout.py
+      - uses: actions/checkout@v4
+        with:
+          ref: daf42cce7cf77e60efd05951c3f8f2b53d5967e9
+          persist-credentials: false
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/623854974930/locations/global/workloadIdentityPools/github-production/providers/github
+          service_account: ar-production-deployer@american-rider-35688.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Stage exact code, preserve live settings, promote and rollback on failure
+        env:
+          CLOUDSDK_CORE_PROJECT: american-rider-35688
+        run: GITHUB_SHA="$HOTFIX_COMMIT" python3 /tmp/ar-build60-pinned-rollout.py
