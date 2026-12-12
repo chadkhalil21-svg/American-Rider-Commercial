@@ -39,7 +39,7 @@ assert.match(route,/assessOperator\(/);
 assert.match(route,/accountDisabled\(req\.uid\)/,
   'Firebase Auth/account checks continue at every heartbeat');
 const accept = server.split("app.post('/travel/accept'")[1]?.split("app.post('/travel/progress'")[0] || '';
-assert.match(accept,/qualificationChecks\(uid, u\)/,
+assert.match(accept,/qualificationChecks\(uid, u, 'accept'\)/,
   'a paid acceptance must still query live Stripe, independent of the duty cache');
 const checks = server.split('async function qualificationChecks')[1]?.split('const qualificationBody')[0] || '';
 assert.match(checks,/connectAccountStatus\(/,
