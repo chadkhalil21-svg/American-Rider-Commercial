@@ -59,6 +59,8 @@ const LIMITS = {
   support: perAccount({ name: 'support', limit: 8, windowMs: 60 * 60 * 1000 }),
   message: perAccount({ name: 'travel-message', limit: 120, windowMs: 60 * 60 * 1000 }),
   lostItem: perAccount({ name: 'lost-item', limit: 6, windowMs: 60 * 60 * 1000 }),
+  // Limit invitation bursts only, not acceptance, existing Family access or safety.
+  familyInvite: perAccount({ name: 'family-invite', limit: 20, windowMs: 60 * 60 * 1000 }),
   // COUNTED, NEVER REFUSED. See ratelimit.js — an alarm that answers "too many times" to
   // somebody in trouble has failed at the one thing it must not fail at.
   emergency: countOnly({ name: 'emergency', limit: 6, windowMs: 60 * 60 * 1000 }),
@@ -76,7 +78,7 @@ const LIMITS = {
   voice: perAccount({ name: 'voice', limit: 30, windowMs: 60 * 60 * 1000 }),
   market: perAccount({ name: 'market', limit: 20, windowMs: 60 * 60 * 1000 }),
   priceView: perAccount({ name: 'price-view', limit: 30, windowMs: 60 * 60 * 1000 }),
-  // Each status check asks Firebase Auth and Stripe; the review screen polls every 30 seconds.
+  // Ordinary enrollment checks Firebase Auth, not Stripe; paid duty checks both.
   qualification: perAccount({ name: 'qualification', limit: 240, windowMs: 60 * 60 * 1000 }),
   waitlist: perAccount({ name: 'waitlist', limit: 5, windowMs: 24 * 60 * 60 * 1000 }),
   quoteIp: perIp({ name: 'quote', limit: 300, windowMs: 60 * 60 * 1000 }),
@@ -170,7 +172,7 @@ const { mount: mountOps, opsAuthMode, signedIn: opsSignedIn, actorOf: opsActorOf
 const {mountFounderReadonly}=require('./founder-readonly-access');
 const { mount: mountFounderMcp } = require('./chatgpt-mcp');
 const { readDocument, documentsReady, READER_VERSION } = require('./documents');
-const { ready: r2Ready, uploadUrl: r2UploadUrl, readUrl: r2ReadUrl, owns: r2Owns } = require('./r2');
+const { ready: r2Ready, uploadUrl: r2UploadUrl, readUrl: r2ReadUrl, owns: r2Owns, sealDocument: r2SealDocument } = require('./r2');
 const { assessOperator, assessAndRecord, qualifyingInsuranceDocument } = require('./qualification');
 const {
   STATUS_DUE_MS, STATUS_MAX_AGE_MS,
@@ -1307,7 +1309,7 @@ app.get('/family/travels', requireAuth, async (req,res)=>{
  const travels=[];for(const r of out.travels){const token=await issueFollowToken({rideId:r.id,travelerUid:req.uid,guardianUid:req.uid});travels.push({...r,followUrl:token?`${PUBLIC_ORIGIN}/follow/${token}`:null});}
  return res.json({ok:true,travels});
 });
-app.post('/family/invite', requireAuth, requireVerifiedEmail, async (req,res)=>{
+app.post('/family/invite', requireAuth, requireVerifiedEmail, LIMITS.familyInvite, async (req,res)=>{
   const b=req.body||{};
   const out=await family.createFamilyInvite({guardianUid:req.uid,guardianName:req.name||b.guardianName,teenName:b.teenName,teenEmail:b.teenEmail,teenDob:b.teenDob});
   if(!out.ok)return res.status(400).json(out);
@@ -2828,7 +2830,7 @@ app.post('/storage/upload-url', requireAuth, LIMITS.document, requireFreshAuth, 
     const out = await r2UploadUrl({ uid: req.uid, purpose, kind, contentType, id: require('node:crypto').randomUUID() });
     if (!out.ok) return res.status(out.code === 'unsupported_type' ? 415 : 400).json({ error: out.code, code: out.code });
     return res.json({ key: out.key, uploadUrl: out.url });
-  } catch (e) { return res.status(502).json({ error: e.message, code: 'storage_sign_failed' }); }
+  } catch { return res.status(502).json({ error: 'Private upload is temporarily unavailable.', code: 'storage_sign_failed' }); }
 });
 
 app.get('/storage/object', requireAuth, LIMITS.document, requireFreshAuth, async (req, res) => {
@@ -2836,7 +2838,7 @@ app.get('/storage/object', requireAuth, LIMITS.document, requireFreshAuth, async
   const purpose = String(req.query?.purpose || '');
   if (!r2Owns(key, req.uid, purpose)) return res.status(403).json({ error: 'That file belongs to another account' });
   try { return res.json({ url: await r2ReadUrl(key) }); }
-  catch (e) { return res.status(502).json({ error: e.message }); }
+  catch { return res.status(502).json({ error: 'Private file is temporarily unavailable.' }); }
 });
 
 // --- Reading an operator's documents. ------------------------------------------------------
@@ -2854,17 +2856,15 @@ app.post('/operator/document', requireAuth, LIMITS.document, requireFreshAuth, r
   if (!db) return res.status(503).json({ error: adminStatus().reason, code: 'no_admin_db' });
 
   const kind = String(req.body?.kind || '');
-  const objectKey = String(req.body?.objectKey || '');
-  if (!kind || !objectKey) return res.status(400).json({ error: 'kind and objectKey are required' });
+  const sourceObjectKey = String(req.body?.objectKey || '');
+  if (!kind || !sourceObjectKey) return res.status(400).json({ error: 'kind and objectKey are required' });
   // Trust an opaque R2 key only after proving it is inside this authenticated operator's
   // namespace. The reader receives a five-minute signed GET URL generated server-side.
-  if (!r2Owns(objectKey, req.uid, 'operator-document')) {
+  if (!r2Owns(sourceObjectKey, req.uid, 'operator-document')) {
     return res.status(403).json({ error: 'That document belongs to another account' });
   }
 
   try {
-    const imageUrl = await r2ReadUrl(objectKey);
-    if (!imageUrl) return res.status(503).json({ error: 'Private storage is not configured.' });
     // WHAT WE ALREADY BELIEVE, for cross-checking — all of it first-party, all of it something
     // the operator told us themselves.
     const [userSnap, opSnap] = await Promise.all([
@@ -2881,9 +2881,18 @@ app.post('/operator/document', requireAuth, LIMITS.document, requireFreshAuth, r
     // THE SAME UPLOAD IS READ ONCE. A retry, a double tap or a loop that re-sends one file gets
     // the stored reading back instead of consuming another OCR/human-review slot.
     const prior = u.documents?.[kind];
-    if (prior && prior.objectKey === objectKey && prior.evidence && prior.readerVersion === READER_VERSION) {
+    if (prior && prior.sourceObjectKey === sourceObjectKey && prior.documentDigest && prior.evidence && prior.readerVersion === READER_VERSION) {
       return res.json({ verdict: prior.verdict, reasons: prior.reasons || [], summary: prior.summary || '', expiry: prior.expiry || null, repeated: true });
     }
+    // Preserve the exact submitted bytes before any qualification or human review.
+    const sealed = await r2SealDocument({uid:req.uid,kind,key:sourceObjectKey});
+    if (!sealed.ok) return res.status(sealed.code === 'document_too_large' ? 413 : sealed.code === 'invalid_document' ? 400 : 503).json({
+      code: sealed.code,
+      error: sealed.code === 'document_too_large' ? 'Please choose a document no larger than 5 MB.' : 'Unable to preserve this document. Please try again.',
+    });
+    const objectKey = sealed.key;
+    const imageUrl = await r2ReadUrl(objectKey);
+    if (!imageUrl) return res.status(503).json({error:'Private storage is not configured.'});
     const expect = {
       name: u.legalName || u.name || o.name || req.email || '',
       plate: o.plate || '',
@@ -2904,6 +2913,8 @@ app.post('/operator/document', requireAuth, LIMITS.document, requireFreshAuth, r
             summary: out.summary,
             expiry: out.expiry,
             objectKey,
+            sourceObjectKey,
+            documentDigest: sealed.digest,
             readAt: Date.now(),
             // THE STRUCTURED READING, kept as evidence. backend/qualification.js re-checks it in
             // code — document type, legibility, and for insurance commercial use and limits —
