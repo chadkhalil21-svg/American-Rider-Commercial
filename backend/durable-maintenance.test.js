@@ -61,5 +61,25 @@ for(let pass=0;pass<2;pass++){
   await assert.rejects(durableMaintenance({db:null,name:'screening',work,now}),/Database unavailable/);
   await assert.rejects(durableMaintenance({db,name:'unknown',work,now}),/Invalid/);
 }
+// Count every cadence transaction read over a full synthetic warm day.
+// Includes initial claim, successful completion read and first not-due read.
+// Excludes all reads performed inside each maintenance task.
+for (const [name, runs] of Object.entries({
+  screening:4, insuranceMonitoring:48, marketReference:1,
+  familyAgeOut:24, accountDeletion:24
+})) {
+  store.clear();
+  reads=0;
+  let executions=0;
+  const freshDb={...db};
+  const start=Date.UTC(2026,9,19,0,0,0);
+  for(let minute=0;minute<1440;minute++) {
+    await durableMaintenance({db:freshDb,name,now:start+minute*60_000,
+      work:async()=>{executions++;return {ok:true};}});
+  }
+  assert.equal(executions,runs,name+' unchanged daily execution frequency');
+  assert.equal(reads,3*runs,name+' total daily cadence transaction reads');
+}
+console.log('PASS warm-day five-task read accounting: 303 cadence reads, 101 executions.');
 console.log('PASS twice: Cloud Run process replacement cannot reset shared maintenance timing, while unrelated work continues.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
