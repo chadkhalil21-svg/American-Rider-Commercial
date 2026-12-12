@@ -234,19 +234,19 @@ function documentFindings(kind, d, now, ctx = {}) {
   if (expiredOn(expiry, now)) return Q('incomplete', 'document_expired', `Expired ${expiry}. Submit a current one.`);
 
   if (kind === 'insurance') {
-    // The checks the platform has always made, unchanged: commercial use, and $1,000,000.
+    // Explicitly adverse summary evidence still blocks. Missing or unreadable
+    // summary fields must not duplicate a complete structured policy assessment.
     const use = human ? human.commercialUse : ev.fields?.commercialUse;
     if (use === 'no') return Q('refused', 'insurance_personal_use', 'Personal-use policy; carrying passengers for hire needs commercial, livery or for-hire cover.');
-    if (use !== 'yes') return Q('exception', 'insurance_use_unverified', 'Whether the policy covers carrying passengers for hire is not confirmed.');
     const limit = human ? Number(human.limitDollars) : Math.max(0, ...dollarFigures(ev.fields?.limits));
-    if (!(limit > 0)) return Q('exception', 'insurance_limits_unreadable', 'The coverage limits could not be read.');
     const { market, rule } = insuranceRuleForUser(ctx.user);
     if (!market) return Q('incomplete', 'insurance_market_required', 'Choose the market where you will operate before American Rider verifies insurance.');
     if (!rule) return Q('incomplete', 'insurance_jurisdiction_not_configured', `Insurance requirements for ${market.state} have not yet been activated.`);
-    if (limit < rule.ride.primaryLiabilityMinDollars) {
+    if (limit > 0 && limit < rule.ride.primaryLiabilityMinDollars) {
       return Q('refused', 'insurance_limits_insufficient', `Highest liability limit shown is ${limit.toLocaleString('en-US')}; ${rule.statute} requires at least ${rule.ride.primaryLiabilityMinDollars.toLocaleString('en-US')} during a prearranged Travel.`);
     }
-    // And the full jurisdiction rule set on the structured reading.
+    // Complete structured evidence, not the optional duplicate summary, is
+    // the authority for all remaining coverage, identity and period checks.
     return insuranceFindings(d, human, ctx, now);
   }
   return [];
@@ -406,8 +406,8 @@ function assessOperator({ user, fleet = null, context = 'qualify', liveMoney = f
  * anything; every gate calls assessOperator afresh. It exists so the exception queue can be
  * queried and the operator can be told where they stand.
  *
- * @param checks async (uid, user) => ({ account, payouts }) — the network half (Firebase Auth,
- *               Stripe), injected so this can run in a test.
+ * @param checks async (uid, user, context) => ({ account, payouts }) — the network half
+ *               (Firebase Auth, plus Stripe for duty), injected for testing.
  */
 async function assessAndRecord({ db, uid, checks, context = 'qualify', liveMoney = false, now = Date.now() }) {
   const userRef = db.collection('users').doc(String(uid));
@@ -415,7 +415,7 @@ async function assessAndRecord({ db, uid, checks, context = 'qualify', liveMoney
   const [uSnap, oSnap] = await Promise.all([userRef.get(), opRef.get()]);
   const user = uSnap.exists ? uSnap.data() : null;
   const fleet = oSnap.exists ? oSnap.data() : null;
-  const ext = await checks(uid, user);
+  const ext = await checks(uid, user, context);
   const a = assessOperator({ user, fleet, context, liveMoney, account: ext.account, payouts: ext.payouts, now });
   const prev = user?.qualification || {};
   const blockers = a.blockers.filter((b) => b.gate === 'qualification');

@@ -3918,8 +3918,10 @@ app.post('/insurance/status-confirmation', express.urlencoded({ extended: false 
 // clicks anything on the normal path; /ops handles only the exceptions.
 
 /** The network half of an assessment: Firebase Auth, and (for duty) Stripe. */
-async function qualificationChecks(uid, user) {
+async function qualificationChecks(uid, user, context = 'qualify') {
   const disabled = await accountDisabled(uid);
+  // Enrollment status does not depend on Stripe availability or payout setup.
+  if (context === 'qualify') return { account: { disabled }, payouts: null };
   const stripe = await connectAccountStatus(user?.stripeAccountId || null);
   return { account: { disabled }, payouts: { enabled: !!stripe.payoutsEnabled } };
 }
@@ -4854,7 +4856,7 @@ app.post('/travel/accept', requireAuth, requireFreshAuth, requireOperationalRead
   let externals;
   try {
     const u = (await userRef.get()).data() || {};
-    externals = await qualificationChecks(uid, u);
+    externals = await qualificationChecks(uid, u, 'accept');
     const offered = await db.collection('rides').doc(rideId).get();
     if (offered.exists && offered.data()?.bookingFingerprint && String(offered.data().operatorId || '') === uid) {
       externals.payment = await verifiedTravelPayment(offered.data().paymentIntentId);

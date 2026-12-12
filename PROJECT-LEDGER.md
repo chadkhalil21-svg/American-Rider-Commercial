@@ -1,3 +1,9 @@
+## 12 December 2026 | Reduce redundant qualification work — candidate only
+
+Routine qualification now checks account status without a Stripe network request; paid duty and acceptance still require payout readiness. Complete structured qualifying insurance evidence no longer fails merely because a duplicate summary is missing or unreadable. Explicit adverse summary evidence, actual statutory thresholds, all structured identity/vehicle/use/date checks and independent carrier verification remain enforced. Added regression assertions for absent/unreadable summary versus absent actual coverage, and enrollment versus paid duty. No new document type, provider fee, native build, production deployment or market activation. Fresh CI and independent review required. See #456.
+
+---
+
 ## 12 December 2026 | Safety monitor concurrent reply protection — candidate only
 
 Prior combined head 78aaf69 passed all eight exact-head workflows. Server-side check-in and ordinary monitor writes now use transactional membership/reply handling, unresolved help precedence, compare-and-set against observed monitor state, suppression of stale routine notifications and explicit help handling at pickup. Synthetic interleaving tests added. Fresh CI and independent review required; emergency case delivery retry and live-device proof remain separate. No native build, market activation or production deployment. See #456.
