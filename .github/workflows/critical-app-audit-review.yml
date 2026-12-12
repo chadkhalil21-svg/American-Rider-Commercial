@@ -1,0 +1,31 @@
+name: Targeted application advisory confirmation (review only)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/critical-app-audit-review.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8cc5b55a561d6ed8d4e61e436a967955264b3543
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Confirm exact candidate advisory inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          for scope in all runtime; do
+            rc=0
+            args=()
+            if [ "$scope" = runtime ]; then args+=(--omit=dev); fi
+            npm audit --ignore-scripts --json "${args[@]}" > "$RUNNER_TEMP/$scope.json" || rc=$?
+            if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+            node -e 'const a=require(process.argv[1]);if(a.error || !a.metadata?.vulnerabilities)process.exit(2);console.log(JSON.stringify({scope:process.argv[2],summary:a.metadata.vulnerabilities,findings:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,fix:v.fixAvailable}))}));if(a.metadata.vulnerabilities.critical>0)process.exitCode=3' "$RUNNER_TEMP/$scope.json" "$scope"
+          done
