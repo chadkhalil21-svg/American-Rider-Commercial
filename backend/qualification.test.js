@@ -134,6 +134,17 @@ const codes = (a) => a.blockers.map((b) => b.code);
     check('1. …and recorded as qualified with a timestamp', r.qualified && db.data.users.op.qualification.status === 'qualified' && db.data.users.op.qualification.qualifiedAt === NOW);
   }
 
+  {
+    const db = fakeDb({ users: { op: cleanUser() }, operators: {} });
+    const seen = [];
+    const checks = async (_uid, _user, context) => { seen.push(context); return { account: { disabled: false }, payouts: null }; };
+    const enrollment = await assessAndRecord({ db, uid: 'op', checks, liveMoney: true, now: NOW });
+    const duty = await assessAndRecord({ db, uid: 'op', checks, context: 'online', liveMoney: true, now: NOW });
+    check('enrollment needs no payout response; duty still requires it', enrollment.qualified && enrollment.eligible && !duty.eligible && codes(duty).includes('payouts_not_ready') && seen.join(',') === 'qualify,online');
+    const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+    check('server skips Stripe only for enrollment and explicitly checks it for acceptance', server.includes("if (context === 'qualify') return { account: { disabled }, payouts: null };") && server.includes("externals = await qualificationChecks(uid, u, 'accept');"));
+  }
+
   // ——— 1b. Read-only unchanged assessments, immediate adverse status ————————————
   {
     const db = fakeDb({ users: { op: cleanUser() },
@@ -193,13 +204,24 @@ const codes = (a) => a.blockers.map((b) => b.code);
     check('4. an "accept" whose limits are below $1,000,000 is refused in code', codes(A(low)).includes('insurance_limits_insufficient'));
     const unread = cleanUser();
     unread.documents.insurance.evidence.fields.limits = '50/100/25';
-    check('4. limits that cannot be read as dollars go to a person, not through', codes(A(unread)).includes('insurance_limits_unreadable'));
+    check('4. unreadable duplicate summary does not block complete structured coverage', A(unread).qualified);
+    unread.documents.insurance.evidence.insurance.rideLimits = {};
+    check('4. unreadable actual ride limit remains an exception', codes(A(unread)).includes('insurance_ride_limit_unreadable'));
     const personal = cleanUser();
     personal.documents.insurance.evidence.fields.commercialUse = 'no';
     check('4. personal-use cover is refused', codes(A(personal)).includes('insurance_personal_use'));
     const unsure = cleanUser();
     unsure.documents.insurance.evidence.fields.commercialUse = 'unclear';
-    check('4. unconfirmed commercial use is an exception', codes(A(unsure)).includes('insurance_use_unverified'));
+    check('4. unclear duplicate summary does not block structured qualifying TNC use', A(unsure).qualified);
+    unsure.documents.insurance.evidence.insurance.tncEndorsement = 'not_shown';
+    unsure.documents.insurance.evidence.insurance.forHireUse = 'not_shown';
+    check('4. unconfirmed actual TNC use remains an exception', codes(A(unsure)).includes('insurance_tnc_use_unverified'));
+    const absent = cleanUser();
+    delete absent.documents.insurance.evidence.fields.commercialUse;
+    delete absent.documents.insurance.evidence.fields.limits;
+    check('4. missing duplicate summary does not block complete structured coverage', A(absent).qualified);
+    absent.insuranceMonitoring = null;
+    check('4. independent active insurance verification remains required', !A(absent).qualified && codes(A(absent)).includes('insurance_status_unverified'));
   }
 
   // ——— 4b. Florida TNC insurance rules, applied in code to the structured reading ————————————
@@ -440,7 +462,28 @@ const codes = (a) => a.blockers.map((b) => b.code);
     const ops = require('./ops');
     const routes = {};
     const fakeApp = { get: (p, ...h) => (routes[`GET ${p}`] = h[h.length - 1]), post: (p, ...h) => (routes[`POST ${p}`] = h[h.length - 1]) };
-    const u = cleanUser();
+    // This route intentionally uses the wall clock, unlike the fixed-clock unit cases.
+    // Keep only its synthetic documents, screening and independent insurance evidence current.
+    const routeNow = Date.now();
+    const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+    const expiry = day(routeNow + 365 * 864e5);
+    const effective = day(routeNow - 30 * 864e5);
+    const u = cleanUser({
+      screening: { decision: 'pass', recheckDue: routeNow + 365 * 864e5 },
+      insuranceDisclosure: { version: DISCLOSURE_VERSION, at: routeNow - 1000 },
+      insuranceMonitoring: {
+        status: 'verified_active', source: 'verified_broker',
+        lastVerifiedAt: routeNow - 1000, nextVerificationDueAt: routeNow + 30 * 864e5,
+      },
+    });
+    for (const document of Object.values(u.documents)) {
+      document.expiry = expiry;
+      document.evidence.fields.expiry = expiry;
+    }
+    u.documents.insurance.evidence.insurance.effectiveDate = effective;
+    u.documents.insurance.evidence.insurance.expirationDate = expiry;
+    const preReview = assessOperator({ user: u, now: routeNow, liveMoney: true, ...OK });
+    check('10. synthetic route evidence is current before the held document', preReview.qualified, JSON.stringify(preReview.blockers));
     u.documents.license = { ...u.documents.license, verdict: 'review', reasons: ['Glare over the number.'] };
     const db = fakeDb({ users: { op: u }, operators: {} });
     ops.mount(fakeApp, { urlencoded: () => () => {} }, { db: () => db, checks: async () => OK, liveMoney: () => true });
@@ -480,7 +523,7 @@ const codes = (a) => a.blockers.map((b) => b.code);
       entries[0].before?.readerVerdict === 'review' && entries[0].after?.verdict === 'accept' && entries[0].note === body.note && entries[0].at > 0);
     check('10. the reader\'s verdict is kept beside the decision, not overwritten',
       db.data.users.op.documents.license.verdict === 'review' && db.data.users.op.documents.license.decision.by === 'alice');
-    check('10. resolving the last held item qualified the operator on the spot', db.data.users.op.qualification.status === 'qualified');
+    check('10. resolving the last held item qualified the operator on the spot', db.data.users.op.qualification.status === 'qualified', JSON.stringify(db.data.users.op.qualification));
 
     const susp = res();
     await routes['POST /ops/operators/suspension']({ headers: { cookie }, body: { uid: 'op', action: 'suspend', note: 'Safety report under investigation.' } }, susp);

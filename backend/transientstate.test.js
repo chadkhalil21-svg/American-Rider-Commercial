@@ -87,7 +87,11 @@ for (const authority of ['insFloridaLawBody', 'insARPolicyBody', 'insBrokerDecis
   assert.ok(insurance.includes(authority), `${authority} must remain distinct`);
 }
 const florida = require('./insurance-jurisdictions').forState('FL');
-assert.match(florida.script, /American Rider's current onboarding policy/);
+assert.match(florida.script, /No separate policy purchase is necessary if existing coverage satisfies every requirement/);
+assert.match(florida.script, /existing insurance, an endorsement, or a vehicle-owner or fleet policy/);
+assert.match(florida.script, /specifically for American Rider, not solely for another platform/);
+assert.match(florida.script, /independently verified coverage is restored/);
+assert.match(florida.script, /does not currently provide a master policy to fill coverage gaps/);
 assert.match(florida.script, /the driver, the company, or both/);
 assert.doesNotMatch(florida.script, /lowest-cost policy/);
 const emergency = read('app/emergency.tsx');

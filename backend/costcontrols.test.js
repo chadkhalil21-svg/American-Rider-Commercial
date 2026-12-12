@@ -51,7 +51,7 @@ check('req.ip is the caller behind Render\'s proxy', /app\.set\('trust proxy', 1
 // The same document upload is read once.
 const doc = (server.match(/app\.post\('\/operator\/document'[\s\S]*?\n\}\);/) || [''])[0];
 check('document reading: a repeated upload returns the stored reading, no second model call',
-  /prior\.objectKey === objectKey && prior\.evidence && prior\.readerVersion === READER_VERSION/.test(doc) && doc.indexOf('repeated: true') < doc.indexOf('readDocument('));
+  /prior\.sourceObjectKey === sourceObjectKey && prior\.documentDigest && prior\.evidence && prior\.readerVersion === READER_VERSION/.test(doc) && doc.indexOf('repeated: true') >= 0 && doc.indexOf('repeated: true') < doc.indexOf('r2SealDocument(') && doc.indexOf('r2SealDocument(') < doc.indexOf('readDocument('));
 // The limiters themselves.
 const run = async (mw, req) => {
   let passed = false;
