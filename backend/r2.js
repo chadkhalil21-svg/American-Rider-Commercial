@@ -18,19 +18,36 @@ const safePart = (v) => String(v || '').replace(/[^a-zA-Z0-9._-]/g, '').slice(0,
 const allowedType = (purpose, v) => /^image\/(jpeg|png|webp|heic|heif)$/i.test(String(v || '')) ||
   (purpose === 'operator-document' && String(v || '').toLowerCase() === 'application/pdf');
 
+// V2 staging keys are isolated from retained evidence and use the exact UID hash.
+// Read compatibility is unconditional; issuance is explicitly disabled by default.
+// This lets a reader-compatible release become the rollback floor before activation.
+const STAGING_PREFIX = 'operator-document-staging-v2/';
+const stagedOwnerPrefix = uid => STAGING_PREFIX + crypto.createHash('sha256').update(String(uid)).digest('hex') + '/';
+const stagedTail = (key, uid) => {
+  if (!uid || !String(key || '').startsWith(stagedOwnerPrefix(uid))) return null;
+  const tail = String(key).slice(stagedOwnerPrefix(uid).length);
+  return /^(license|registration|inspection|insurance)-[0-9]+-[a-zA-Z0-9._-]+$/.test(tail) ? tail : null;
+};
 function objectKey({ uid, purpose, kind, id }) {
   const owner = safePart(uid);
   if (!owner) return null;
   if (purpose === 'operator-document') {
     const k = safePart(kind);
     if (!['license', 'registration', 'inspection', 'insurance'].includes(k)) return null;
-    return `operator-documents/${owner}/${k}-${Date.now()}-${safePart(id)}`;
+    const tail = `${k}-${Date.now()}-${safePart(id)}`;
+    if (process.env.AR_R2_STAGE_UPLOADS_V2 === '1') {
+      if (!safePart(id) || owner !== String(uid)) return null;
+      return stagedOwnerPrefix(uid) + tail;
+    }
+    return `operator-documents/${owner}/${tail}`;
   }
   if (purpose === 'lost-item') return `lost-items/${owner}/${Date.now()}-${safePart(id)}`;
   return null;
 }
 function owns(key, uid, purpose) {
   const prefix = purpose === 'operator-document' ? 'operator-documents' : purpose === 'lost-item' ? 'lost-items' : '';
+  if (!safePart(uid)) return false;
+  if (purpose === 'operator-document' && stagedTail(key, uid) !== null) return true;
   return !!prefix && String(key || '').startsWith(`${prefix}/${safePart(uid)}/`);
 }
 const enc = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
@@ -78,7 +95,9 @@ async function sealDocument({ uid, kind, key, fetcher = fetch }) {
   const prefix = `operator-documents/${safePart(uid)}/`;
   if (!ready() || !['license','registration','inspection','insurance'].includes(kind) ||
       !owns(key, uid, 'operator-document') || !safePart(uid)) return { ok:false, code:'invalid_document' };
-  const tail = String(key).slice(prefix.length);
+  const v2 = stagedTail(key, uid);
+  if (v2 !== null && safePart(uid) !== String(uid)) return {ok:false,code:'invalid_document'};
+  const tail = v2 ?? String(key).slice(prefix.length);
   if (!tail.startsWith(kind + '-') || !/^[a-zA-Z0-9._-]+$/.test(tail)) return { ok:false, code:'invalid_document' };
   try {
     const source = await fetcher(presign({method:'GET',key}), {redirect:'error',signal:AbortSignal.timeout(20000)});
