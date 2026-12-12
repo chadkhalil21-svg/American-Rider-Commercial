@@ -142,7 +142,7 @@ const { transitHealth } = require('./transit');
 const { sweepScheduled, sweepSettlements } = require('./scheduler');
 const { listScheduledExceptions, scheduledExceptionsPage } = require('./scheduled-exception');
 const { sweepBookingRecovery } = require('./bookingrecovery');
-const { sweepMonitor, sweepAssignments } = require('./monitor');
+const { sweepMonitor, sweepAssignments, recordCheckIn } = require('./monitor');
 const { notify } = require('./push');
 const { sweepPushReceipts } = require('./pushreceipts');
 const { handleEvent, webhookReady } = require('./webhook');
@@ -5071,34 +5071,10 @@ app.post('/travel/check-in', requireAuth, async (req, res) => {
   if (!rideId || !reply) return res.status(400).json({ error: 'rideId and reply are required' });
 
   try {
-    const ref = db.collection('rides').doc(rideId);
-    const snap = await ref.get();
-    if (!snap.exists) return res.status(404).json({ error: 'No such travel' });
-    const ride = snap.data();
-
-    const isOperator = String(ride.operatorId) === String(req.uid);
-    const isTraveler = String(ride.travelerUid) === String(req.uid);
-    if (!isOperator && !isTraveler) {
-      return res.status(403).json({ error: 'That travel is not yours' });
-    }
-
-    const m = ride.monitor || {};
-    if (isOperator) {
-      // Cleared so the monitor reads THIS answer rather than skipping it as already read.
-      await ref.set(
-        { monitor: { ...m, operatorReply: reply, operatorReplyAt: Date.now(), operatorReplyReadAt: null } },
-        { merge: true },
-      );
-    } else {
-      const answer = reply === 'help' ? 'help' : 'ok';
-      await ref.set(
-        { monitor: { ...m, travelerReply: answer, travelerReplyAt: Date.now() } },
-        { merge: true },
-      );
-    }
-    res.json({ ok: true });
-  } catch (e) {
-    res.status(502).json({ error: e.message });
+    const result = await recordCheckIn(db, { rideId, uid: req.uid, reply });
+    res.status(result.status).json(result.body);
+  } catch {
+    res.status(502).json({ error: 'Unable to record check-in. Please try again. For an emergency, call 911.' });
   }
 });
 

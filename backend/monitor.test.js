@@ -97,6 +97,43 @@ const results = [];
 const check = (l, c, d) => results.push({ l, ok: !!c, d });
 
 (async () => {
+  {
+    const h = makeDb({ rides: { r1: ride({ stillSince: now - 1000,
+      monitor: { state: 'asked_traveler', askedTravelerAt: now - MIN } }) } });
+    const svc = inject(h.db), original = h.db.runTransaction;
+    let once = true;
+    h.db.runTransaction = fn => {
+      if (once) {
+        once = false;
+        h.data.rides.r1.monitor.travelerReply = 'help';
+        h.data.rides.r1.monitor.travelerReplyAt = now;
+      }
+      return original(fn);
+    };
+    await svc.sweepMonitor({ now });
+    check('new help survives stale movement-clear decision',
+      h.data.rides.r1.monitor.travelerReply === 'help' &&
+      h.data.rides.r1.monitor.state === 'asked_traveler');
+    await svc.sweepMonitor({ now: now + MIN });
+    check('preserved help escalates on next sweep', h.data.rides.r1.monitor.state === 'emergency');
+  }
+  {
+    const h = makeDb({ rides: { r1: ride({ monitor: { state: 'asked_operator' } }) } });
+    const svc = inject(h.db);
+    await svc.recordCheckIn(h.db, { rideId: 'r1', uid: 'u1', reply: 'help', now });
+    await svc.recordCheckIn(h.db, { rideId: 'r1', uid: 'op1', reply: 'Passenger is injured', now });
+    await svc.recordCheckIn(h.db, { rideId: 'r1', uid: 'u1', reply: 'ok', now });
+    await svc.recordCheckIn(h.db, { rideId: 'r1', uid: 'op1', reply: 'traffic', now });
+    const forbidden = await svc.recordCheckIn(h.db, { rideId: 'r1', uid: 'other', reply: 'ok', now });
+    check('both urgent replies persist; unauthorized user cannot write',
+      forbidden.status === 403 && h.data.rides.r1.monitor.travelerReply === 'help' &&
+      h.data.rides.r1.monitor.operatorReply === 'Passenger is injured');
+  }
+  {
+    const h = makeDb({ rides: { r1: ride({ status: 'arrived', monitor: { travelerReply: 'help' } }) } });
+    await inject(h.db).sweepMonitor({ now });
+    check('explicit help at pickup escalates', h.data.rides.r1.monitor.state === 'emergency');
+  }
   // Critical priority regression: an explicit safety request outranks the
   // inference that a cluster of slow cars must be ordinary congestion.
   const nearbyStopped=(p,operatorId,travelerUid) => ride({

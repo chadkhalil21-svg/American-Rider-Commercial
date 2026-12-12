@@ -1,3 +1,9 @@
+## 12 December 2026 | Safety monitor concurrent reply protection — candidate only
+
+Prior combined head 78aaf69 passed all eight exact-head workflows. Server-side check-in and ordinary monitor writes now use transactional membership/reply handling, unresolved help precedence, compare-and-set against observed monitor state, suppression of stale routine notifications and explicit help handling at pickup. Synthetic interleaving tests added. Fresh CI and independent review required; emergency case delivery retry and live-device proof remain separate. No native build, market activation or production deployment. See #456.
+
+---
+
 ## 12 December 2026 | Combined backend release preparation — candidate only
 
 Prior PR #453 head b740ef9 passed all nine exact-head workflows. Founder now authorizes integration of #455 compatible insurance guidance and its regression assertions. Preserve prior tested head; new integrated tree requires fresh CI, independent review and protected release verification. Remove the temporary review-only dependency generation workflow; committed package manifests and mandatory Release Gate remain. Build 60 and Apple submission untouched. No live service or market activation. Issue #456 tracks remaining corrections.

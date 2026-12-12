@@ -31,6 +31,7 @@
 // reason: every fact it is given comes from the record. With no key configured the ladder
 // still runs on the thresholds alone, and says less.
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { distanceMiles, matchOperator, coverageLapsed } = require('./matching');
 const { nearbyOperatorCandidates } = require('./geooperators');
 const { assessOperator } = require('./qualification');
@@ -142,7 +143,6 @@ async function sweepMonitor({ now = Date.now() } = {}) {
   for (const ride of live) {
     // A vehicle waiting AT the pickup is doing its job by being stationary. Watching it would
     // generate a check-in on every travel where the traveler takes a moment to come down.
-    if (!MOVING_STAGES.has(ride.status)) continue;
     const m = ride.monitor || {};
     // Safety takes precedence over inferred congestion and movement. A traffic
     // hypothesis must NEVER suppress an explicit request for help, and a
@@ -181,6 +181,7 @@ async function sweepMonitor({ now = Date.now() } = {}) {
       continue;
     }
 
+    if (!MOVING_STAGES.has(ride.status)) continue;
     if (m.state === 'escalated') {
       report.activeEscalations = (report.activeEscalations || 0) + 1;
       continue;
@@ -223,7 +224,7 @@ async function sweepMonitor({ now = Date.now() } = {}) {
       if (m.state && m.state !== 'clear') {
         // Every outstanding question is withdrawn, not left on the screen to be answered
         // about a delay that is over.
-        await write(db, ride.id, {
+        await writeRoutineMonitor(db, ride, {
           monitor: {
             state: 'clear',
             clearedAt: now,
@@ -253,7 +254,7 @@ async function sweepMonitor({ now = Date.now() } = {}) {
       // Reported to both, asked of neither. A delay with a known cause is information, not a
       // question — and this is the branch that stops the whole feature from crying wolf.
       if (m.state !== 'congestion') {
-        await write(db, ride.id, {
+        await writeRoutineMonitor(db, ride, {
           monitor: {
             state: 'congestion',
             since: stillSince,
@@ -276,7 +277,7 @@ async function sweepMonitor({ now = Date.now() } = {}) {
         stage: ride.status,
       });
       if (verdict.resolved) {
-        await write(db, ride.id, {
+        await writeRoutineMonitor(db, ride, {
           monitor: {
             ...m,
             state: 'explained',
@@ -298,7 +299,7 @@ async function sweepMonitor({ now = Date.now() } = {}) {
         recordEmergencyDelivery(report, ride.id, caseNo, delivery);
         report.emergencies.push({ rideId: ride.id, caseNo, from: 'operator' });
       } else {
-        await write(db, ride.id, {
+        await writeRoutineMonitor(db, ride, {
           monitor: { ...m, state: 'escalated', operatorReplyReadAt: now, caseNo, note: verdict.note },
         });
         report.cases.push({ rideId: ride.id, caseNo, why: 'operator reported a problem' });
@@ -308,7 +309,7 @@ async function sweepMonitor({ now = Date.now() } = {}) {
 
     // ---- 2. Ask the operator. ---------------------------------------------------------
     if (!m.askedOperatorAt) {
-      await write(db, ride.id, {
+      const askedOperator = await writeRoutineMonitor(db, ride, {
         monitor: {
           state: 'asked_operator',
           since: stillSince,
@@ -322,6 +323,7 @@ async function sweepMonitor({ now = Date.now() } = {}) {
           at: now,
         },
       });
+      if (!askedOperator) continue;
       await notify({
         uid: ride.operatorId,
         kind: 'check_in',
@@ -336,7 +338,7 @@ async function sweepMonitor({ now = Date.now() } = {}) {
     // ---- 3. Ask the traveler. ---------------------------------------------------------
     const sinceAsked = minutesSince(m.askedOperatorAt, now);
     if (!m.askedTravelerAt && sinceAsked >= ASK_TRAVELER_AFTER_MIN && ride.status === 'onboard') {
-      await write(db, ride.id, {
+      const askedTraveler = await writeRoutineMonitor(db, ride, {
         monitor: {
           ...m,
           state: 'asked_traveler',
@@ -347,6 +349,7 @@ async function sweepMonitor({ now = Date.now() } = {}) {
             `Is everything alright?`,
         },
       });
+      if (!askedTraveler) continue;
       await notify({
         uid: ride.travelerUid,
         kind: 'check_in',
@@ -362,7 +365,7 @@ async function sweepMonitor({ now = Date.now() } = {}) {
     // A traveler who has said they are fine ends it. They are in the car; they know.
     if (m.travelerReply === 'ok') {
       if (m.state !== 'explained') {
-        await write(db, ride.id, {
+        await writeRoutineMonitor(db, ride, {
           monitor: { ...m, state: 'explained', note: 'The traveler confirmed all is well.' },
         });
       }
@@ -384,7 +387,7 @@ async function sweepMonitor({ now = Date.now() } = {}) {
         await raiseEmergency(db, ride, { now, caseNo, note: 'The traveler asked for help.', from: 'traveler' });
         report.emergencies.push({ rideId: ride.id, caseNo, from: 'traveler' });
       } else {
-        await write(db, ride.id, { monitor: { ...m, state: 'escalated', caseNo, at: now } });
+        await writeRoutineMonitor(db, ride, { monitor: { ...m, state: 'escalated', caseNo, at: now } });
         report.cases.push({ rideId: ride.id, caseNo, why: 'no answer' });
       }
     }
@@ -578,6 +581,49 @@ async function openCase(db, ride, { now, why, urgent }) {
   } catch {
     return null;
   }
+}
+
+// Compare against the observed monitor state, not the constantly changing GPS.
+async function writeRoutineMonitor(db, ride, fields) {
+  try {
+    const ref = db.collection('rides').doc(ride.id);
+    return await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return false;
+      const live = snap.data(), latest = live.monitor || {};
+      if (live.status !== ride.status || !MOVING_STAGES.has(live.status) ||
+          live.operatorId !== ride.operatorId || live.travelerUid !== ride.travelerUid ||
+          latest.state === 'emergency' || latest.travelerReply === 'help' ||
+          (latest.operatorReply && !latest.operatorReplyReadAt && EMERGENCY_TERMS.test(String(latest.operatorReply))) ||
+          !isDeepStrictEqual(latest, ride.monitor || {})) return false;
+      tx.update(ref, { monitor: fields.monitor });
+      return true;
+    });
+  } catch {
+    return false;
+  }
+}
+
+// Authorization and the party's own reply are atomic. Unresolved help is sticky.
+async function recordCheckIn(db, { rideId, uid, reply, now = Date.now() }) {
+  const ref = db.collection('rides').doc(rideId);
+  return db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return { status: 404, body: { error: 'No such travel' } };
+    const ride = snap.data(), m = ride.monitor || {};
+    const operator = String(ride.operatorId) === String(uid);
+    if (!operator && String(ride.travelerUid) !== String(uid)) return { status: 403, body: { error: 'That travel is not yours' } };
+    if (!['accepted', 'arrived', 'onboard'].includes(ride.status)) return { status: 409, body: { error: 'This Travel is no longer active. For an emergency, call 911.' } };
+    if (operator) {
+      if (m.operatorReply && !m.operatorReplyReadAt && EMERGENCY_TERMS.test(String(m.operatorReply)) && !EMERGENCY_TERMS.test(reply)) return { status: 200, body: { ok: true } };
+      tx.update(ref, { monitor: { ...m, operatorReply: reply, operatorReplyAt: now, operatorReplyReadAt: null } });
+    } else {
+      const answer = reply === 'help' ? 'help' : 'ok';
+      if (m.travelerReply === 'help' && answer !== 'help') return { status: 200, body: { ok: true } };
+      tx.update(ref, { monitor: { ...m, travelerReply: answer, travelerReplyAt: now } });
+    }
+    return { status: 200, body: { ok: true } };
+  });
 }
 
 async function write(db, rideId, fields) {
@@ -844,6 +890,7 @@ async function sweepAssignments({ now = Date.now(), checkMarket } = {}) {
 
 module.exports = {
   sweepMonitor,
+  recordCheckIn,
   sweepAssignments,
   WITHDRAWN_REPLACEMENT_MS,
   readReply,
