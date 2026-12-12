@@ -1,0 +1,49 @@
+name: Compatible dependency repair (review only)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/dependency-compatible-repair-review.yml'
+permissions:
+  contents: read
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate and inspect compatible lockfile changes only
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/compatible-repair"
+          mkdir -p "$out"
+          for scope in root backend; do
+            dir=.
+            if [ "$scope" = backend ]; then dir=backend; fi
+            (
+              cd "$dir"
+              cp package.json "$out/$scope.original-package.json"
+              rc=0
+              npm audit fix --package-lock-only --ignore-scripts --no-fund --json > "$out/$scope.fix.json" || rc=$?
+              echo "FIX SCOPE $scope exit=$rc"
+              if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+              cmp package.json "$out/$scope.original-package.json"
+              cp package-lock.json "$out/$scope.package-lock.json"
+              rc=0
+              npm audit --ignore-scripts --json > "$out/$scope.after.json" || rc=$?
+              if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+              node -e 'const a=require(process.argv[1]);if(a.error || !a.metadata?.vulnerabilities)process.exit(2);console.log(JSON.stringify({scope:process.argv[2],summary:a.metadata.vulnerabilities,remaining:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,fix:v.fixAvailable}))}))' "$out/$scope.after.json" "$scope"
+            )
+          done
+          git diff --stat
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compatible-repair
+          path: ${{ runner.temp }}/compatible-repair/*
+          retention-days: 3
