@@ -53,13 +53,13 @@ function makeDb(seed) {
 }
 
 const tickets = [];
-function inject(dbHandle, { aiKey = false, caseFails = false, pushFails = [], pushResults = {} } = {}) {
+function inject(dbHandle, { aiKey = false, caseFails = false, pushFails = [], pushResults = {}, pushCalls = [] } = {}) {
   for (const [rel, exports] of [
     ['./firebase-admin.js', { adminDb: () => dbHandle, adminStatus: () => ({ ok: true, reason: null }) }],
     ['./tickets.js', { fileTicket: async (t) => { if (caseFails) return { ok:false }; tickets.push(t); return { ok:true, caseNo: `AR-C${tickets.length}` }; } }],
     ['./env.js', { readKey: (k) => (k === 'ANTHROPIC_API_KEY' && aiKey ? 'fake' : '') }],
-    ['./push.js', { notify: async ({ uid }) => Object.prototype.hasOwnProperty.call(pushResults, uid)
-      ? pushResults[uid] : { ok: !pushFails.includes(uid) } }],
+    ['./push.js', { notify: async ({ uid }) => { pushCalls.push(uid); return Object.prototype.hasOwnProperty.call(pushResults, uid)
+      ? pushResults[uid] : { ok: !pushFails.includes(uid) }; } }],
   ]) {
     const p = require.resolve(path.join(ROOT, rel));
     require.cache[p] = { id: p, filename: p, loaded: true, exports, children: [], paths: [] };
@@ -97,6 +97,43 @@ const results = [];
 const check = (l, c, d) => results.push({ l, ok: !!c, d });
 
 (async () => {
+  {
+    const h = makeDb({ rides: { r1: ride({ stillSince: now - 1000,
+      monitor: { state: 'asked_traveler', askedTravelerAt: now - MIN } }) } });
+    const svc = inject(h.db), original = h.db.runTransaction;
+    let once = true;
+    h.db.runTransaction = fn => {
+      if (once) {
+        once = false;
+        h.data.rides.r1.monitor.travelerReply = 'help';
+        h.data.rides.r1.monitor.travelerReplyAt = now;
+      }
+      return original(fn);
+    };
+    await svc.sweepMonitor({ now });
+    check('new help survives stale movement-clear decision',
+      h.data.rides.r1.monitor.travelerReply === 'help' &&
+      h.data.rides.r1.monitor.state === 'asked_traveler');
+    await svc.sweepMonitor({ now: now + MIN });
+    check('preserved help escalates on next sweep', h.data.rides.r1.monitor.state === 'emergency');
+  }
+  {
+    const h = makeDb({ rides: { r1: ride({ monitor: { state: 'asked_operator' } }) } });
+    const svc = inject(h.db);
+    await svc.recordCheckIn(h.db, { rideId: 'r1', uid: 'u1', reply: 'help', now });
+    await svc.recordCheckIn(h.db, { rideId: 'r1', uid: 'op1', reply: 'Passenger is injured', now });
+    await svc.recordCheckIn(h.db, { rideId: 'r1', uid: 'u1', reply: 'ok', now });
+    await svc.recordCheckIn(h.db, { rideId: 'r1', uid: 'op1', reply: 'traffic', now });
+    const forbidden = await svc.recordCheckIn(h.db, { rideId: 'r1', uid: 'other', reply: 'ok', now });
+    check('both urgent replies persist; unauthorized user cannot write',
+      forbidden.status === 403 && h.data.rides.r1.monitor.travelerReply === 'help' &&
+      h.data.rides.r1.monitor.operatorReply === 'Passenger is injured');
+  }
+  {
+    const h = makeDb({ rides: { r1: ride({ status: 'arrived', monitor: { travelerReply: 'help' } }) } });
+    await inject(h.db).sweepMonitor({ now });
+    check('explicit help at pickup escalates', h.data.rides.r1.monitor.state === 'emergency');
+  }
   // Critical priority regression: an explicit safety request outranks the
   // inference that a cluster of slow cars must be ordinary congestion.
   const nearbyStopped=(p,operatorId,travelerUid) => ride({
@@ -235,6 +272,24 @@ const check = (l, c, d) => results.push({ l, ok: !!c, d });
       typeof firstKey==='string' && typeof secondKey==='string' &&
       firstKey!==secondKey && firstKey.length<=100 &&
       secondKey.length<=100,JSON.stringify({firstKey,secondKey}));
+  }
+  {
+    tickets.length = 0;
+    const h = makeDb({rides:{r1:ride({monitor:{travelerReply:'help'}})}});
+    const first = await inject(h.db,{caseFails:true,pushFails:['u1']}).sweepMonitor({now});
+    const key = h.data.rides.r1.monitor.delivery.incidentKey;
+    const pushCalls = [];
+    const svc = inject(h.db,{pushCalls});
+    const early = await svc.sweepMonitor({now:now+1000});
+    check('pending emergency failures stay visible during retry interval', !early.ok && pushCalls.length===0);
+    const retry = await svc.sweepMonitor({now:now+MIN});
+    const delivered = h.data.rides.r1.monitor;
+    check('retry recovers case and failed recipient without repeating accepted recipient',
+      !first.ok && retry.ok && delivered.caseNo && delivered.delivery.travelerAccepted &&
+      delivered.delivery.operatorAccepted && tickets[0]?.idempotencyKey===key &&
+      pushCalls.join(',')==='u1',JSON.stringify(retry));
+    await svc.sweepMonitor({now:now+10*MIN});
+    check('successful emergency is not refiled or resent', tickets.length===1 && pushCalls.length===1);
   }
   // Safety emergency messages must not depend on availability of GPS.
   {

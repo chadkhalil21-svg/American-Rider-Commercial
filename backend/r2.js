@@ -69,4 +69,41 @@ async function uploadUrl({ uid, purpose, kind, contentType, id }) {
 }
 async function readUrl(key) { return presign({ method: 'GET', key }); }
 
-module.exports = { ready, uploadUrl, readUrl, owns, BUCKET };
+// Build 60 uploads directly to a five-minute writable key. Before OCR or named
+// review, copy bounded bytes into a digest-addressed server-only namespace.
+// No client upload grant can target the sealed namespace. Retrying the copy
+// with the same bytes writes identical content, not a mutable evidence object.
+const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
+async function sealDocument({ uid, kind, key, fetcher = fetch }) {
+  const prefix = `operator-documents/${safePart(uid)}/`;
+  if (!ready() || !['license','registration','inspection','insurance'].includes(kind) ||
+      !owns(key, uid, 'operator-document') || !safePart(uid)) return { ok:false, code:'invalid_document' };
+  const tail = String(key).slice(prefix.length);
+  if (!tail.startsWith(kind + '-') || !/^[a-zA-Z0-9._-]+$/.test(tail)) return { ok:false, code:'invalid_document' };
+  try {
+    const source = await fetcher(presign({method:'GET',key}), {redirect:'error',signal:AbortSignal.timeout(20000)});
+    if (!source.ok || !source.body) return {ok:false,code:'document_unavailable'};
+    if (Number(source.headers.get('content-length') || 0) > MAX_DOCUMENT_BYTES) {
+      await source.body.cancel().catch(()=>{});
+      return {ok:false,code:'document_too_large'};
+    }
+    const chunks=[];let total=0;
+    for await (const chunk of source.body) {
+      total += chunk.length;
+      if(total > MAX_DOCUMENT_BYTES) return {ok:false,code:'document_too_large'};
+      chunks.push(Buffer.from(chunk));
+    }
+    if(!total) return {ok:false,code:'invalid_document'};
+    const bytes=Buffer.concat(chunks,total), digest=sha(bytes);
+    const sealedKey=prefix+'sealed/'+kind+'-'+digest;
+    const reported=String(source.headers.get('content-type')||'').toLowerCase();
+    const type=allowedType('operator-document',reported)?reported:'application/octet-stream';
+    const saved=await fetcher(presign({method:'PUT',key:sealedKey}), {
+      method:'PUT',redirect:'error',signal:AbortSignal.timeout(20000),
+      headers:{'Content-Type':type},body:bytes,
+    });
+    if(!saved.ok)return {ok:false,code:'document_unavailable'};
+    return {ok:true,key:sealedKey,digest};
+  }catch{return {ok:false,code:'document_unavailable'};}
+}
+module.exports = { ready, uploadUrl, readUrl, owns, sealDocument, BUCKET };

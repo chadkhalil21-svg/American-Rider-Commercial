@@ -38,6 +38,7 @@ for (const [route, re] of [
   ['/support', /app\.post\('\/support', requireAuth, requireVerifiedEmail, LIMITS\.support/],
   ['/operator/support', /app\.post\('\/operator\/support', requireAuth, requireVerifiedEmail, LIMITS\.support/],
   ['/lost-item', /app\.post\('\/lost-item', requireAuth, requireVerifiedEmail, LIMITS\.lostItem/],
+  ['/family/invite', /app\.post\('\/family\/invite', requireAuth, requireVerifiedEmail, LIMITS\.familyInvite/],
 ]) {
   check(`${route} needs a verified email and is rate limited`, re.test(server));
 }
