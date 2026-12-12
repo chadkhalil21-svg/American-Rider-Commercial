@@ -1,3 +1,4 @@
+/* global Response:readonly */
 const assert = require('node:assert/strict');
 
 // Configure before loading the module because env values are intentionally captured at boot.
