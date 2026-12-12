@@ -6,6 +6,7 @@ process.env.R2_ACCOUNT_ID = 'acct123';
 process.env.R2_ACCESS_KEY_ID = 'access123';
 process.env.R2_SECRET_ACCESS_KEY = 'secret123';
 process.env.R2_BUCKET = 'american-rider-private';
+delete process.env.AR_R2_STAGE_UPLOADS_V2;
 const r2 = require('./r2');
 
 (async () => {
@@ -62,6 +63,32 @@ const r2 = require('./r2');
   const streamed=await r2.sealDocument({uid:'user_A',kind:'insurance',key:a.key,
     fetcher:async()=>new Response(Buffer.alloc(5*1024*1024+1))});
   assert.equal(streamed.code,'document_too_large');
+  // Reader-compatible first rollout: no new key issuance unless explicitly enabled.
+  process.env.AR_R2_STAGE_UPLOADS_V2='1';
+  const staged=await r2.uploadUrl({uid:'user_A',purpose:'operator-document',kind:'insurance',contentType:'image/jpeg',id:'v2'});
+  assert(staged.ok);
+  assert.match(staged.key,/^operator-document-staging-v2\/[a-f0-9]{64}\/insurance-[0-9]+-v2$/);
+  assert.equal(r2.owns(staged.key,'user_A','operator-document'),true);
+  assert.equal(r2.owns(staged.key,'user_B','operator-document'),false);
+  assert.equal(r2.owns(staged.key,'user_A','lost-item'),false);
+  assert.equal(r2.owns(staged.key+'/sealed','user_A','operator-document'),false);
+  assert.equal(r2.owns(staged.key,'user_A!','operator-document'),false);
+  assert.equal(r2.owns('operator-documents//insurance-x','','operator-document'),false);
+  const badUid=await r2.uploadUrl({uid:'user_A!',purpose:'operator-document',kind:'insurance',contentType:'image/jpeg',id:'v2'});
+  assert.equal(badUid.ok,false,'do not introduce sanitized UID alias into new staging');
+  const stagedLost=await r2.uploadUrl({uid:'user_A',purpose:'lost-item',contentType:'image/png',id:'same'});
+  assert.match(stagedLost.key,/^lost-items\/user_A\//);
+  // Disable issuance (rollback to reader-compatible release); existing V2 uploads still seal.
+  delete process.env.AR_R2_STAGE_UPLOADS_V2;
+  const back=await r2.uploadUrl({uid:'user_A',purpose:'operator-document',kind:'insurance',contentType:'image/jpeg',id:'legacy'});
+  assert.match(back.key,/^operator-documents\/user_A\/insurance-/);
+  assert.equal(r2.owns(staged.key,'user_A','operator-document'),true);
+  const v2sealed=await r2.sealDocument({uid:'user_A',kind:'insurance',key:staged.key,fetcher});
+  assert.equal(v2sealed.ok,true);
+  assert.equal(v2sealed.key,changed.key,'same immutable evidence namespace and digest');
+  assert.equal((await r2.sealDocument({uid:'user_B',kind:'insurance',key:staged.key,fetcher})).ok,false);
+  assert.equal((await r2.sealDocument({uid:'user_A',kind:'license',key:staged.key,fetcher})).ok,false);
+  assert.equal((await r2.sealDocument({uid:'user_A',kind:'insurance',key:staged.key+'/sealed',fetcher})).ok,false);
   const server=require('node:fs').readFileSync(require('node:path').join(__dirname,'server.js'),'utf8');
   assert(server.includes('const objectKey = sealed.key;') && server.includes('documentDigest: sealed.digest'));
   console.log('R2 private storage tests passed');
