@@ -60,3 +60,40 @@ resolveTollsCostAware(
   assert.equal(out.reason,'unmatched_toll_route');
   console.log('PASS: unmatched HERE route never authorizes toll charge');
 }).catch(e=>{console.error(e);process.exitCode=1;});
+
+(async()=>{
+  const {verifiedHereRoute}=require('./tolls');
+  const saved=global.fetch, prior=process.env.HERE_API_KEY;
+  process.env.HERE_API_KEY='synthetic-test-key';
+  let calls=0, fail=false;
+  const from={lat:25.76,lng:-80.21}, to={lat:25.73,lng:-80.24};
+  global.fetch=async()=>{
+    calls++;
+    await Promise.resolve();
+    if(fail)return {ok:false};
+    return {ok:true,json:async()=>({routes:[{sections:[{summary:{length:3000,duration:250}}]}]})};
+  };
+  try {
+    const [one,two,reverse]=await Promise.all([
+      verifiedHereRoute(from,to),verifiedHereRoute(from,to),verifiedHereRoute(to,from)
+    ]);
+    assert.equal(calls,2,'identical concurrent calls share one provider request; reverse does not');
+    assert.equal(one.distanceMeters,3000);
+    assert.equal(two.verifiedTolls.status,'clear');
+    assert.equal(reverse.durationSec,250);
+    one.verifiedTolls.tollCents=999;
+    assert.equal(two.verifiedTolls.tollCents,0,'callers cannot mutate shared result');
+    await verifiedHereRoute(from,to);
+    assert.equal(calls,3,'no completed route is retained');
+    fail=true;
+    assert.deepEqual(await Promise.all([verifiedHereRoute(from,to),verifiedHereRoute(from,to)]),[null,null]);
+    assert.equal(calls,4);
+    fail=false;
+    assert.ok(await verifiedHereRoute(from,to),'provider failure is not cached');
+    assert.equal(calls,5);
+    console.log('PASS: exact concurrent HERE route coalescing without stale data');
+  } finally {
+    global.fetch=saved;
+    if(prior===undefined)delete process.env.HERE_API_KEY;else process.env.HERE_API_KEY=prior;
+  }
+})().catch(e=>{console.error(e);process.exitCode=1;});
