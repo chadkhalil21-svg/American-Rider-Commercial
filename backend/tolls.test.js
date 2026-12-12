@@ -60,3 +60,22 @@ resolveTollsCostAware(
   assert.equal(out.reason,'unmatched_toll_route');
   console.log('PASS: unmatched HERE route never authorizes toll charge');
 }).catch(e=>{console.error(e);process.exitCode=1;});
+
+// Exact identical requests from different callers must not share HERE results.
+(async()=>{
+  const previous=process.env.HERE_API_KEY, oldFetch=global.fetch;
+  let calls=0;
+  try{
+    process.env.HERE_API_KEY='synthetic-here';
+    global.fetch=async()=>{calls++;return {ok:true,json:async()=>({routes:[{sections:[{}]}]})};};
+    const {resolveTolls}=require('./tolls');
+    const from={lat:25.76,lng:-80.21},to={lat:25.73,lng:-80.24};
+    const results=await Promise.all([resolveTolls(from,to),resolveTolls(from,to)]);
+    assert.equal(results[0].status,'clear');assert.equal(results[1].status,'clear');
+    assert.equal(calls,2,'no cross-caller in-flight sharing');
+    await resolveTolls(from,to);assert.equal(calls,3,'no completed HERE cache');
+    const sameResponse={provider:'here',verifiedTolls:{status:'clear',tollCents:0,provider:'here'}};
+    await resolveTollsCostAware(from,to,{route:sameResponse,routeAttempted:true});
+    assert.equal(calls,3,'same-response toll reuse remains free');
+  }finally{global.fetch=oldFetch;if(previous===undefined)delete process.env.HERE_API_KEY;else process.env.HERE_API_KEY=previous;}
+})().catch(e=>{console.error(e);process.exitCode=1;});

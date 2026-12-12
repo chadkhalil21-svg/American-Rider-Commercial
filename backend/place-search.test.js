@@ -48,7 +48,9 @@ const { normalizeSuggestion,normalizePhoton,privatePhotonEndpoint,selectedPrimar
     assert.equal(calls.length,1);
     assert.match(calls[0],/autosuggest\.search\.hereapi\.com/);
     assert.equal((await searchPlaces('Dadeland Mall',null)).length,1);
-    assert.equal(calls.length,1,'cache avoids an unnecessary vendor request');
+    assert.equal(calls.length,2,'separate HERE calls are never served a shared cached result');
+    await Promise.all([searchPlaces('Dadeland Mall',null),searchPlaces('Dadeland Mall',null)]);
+    assert.equal(calls.length,4,'concurrent HERE callers are not coalesced');
 
     // A commissioned American Rider-controlled Photon server becomes preferred
     // for normal search. No public Photon demo is contacted or proxied.
@@ -66,6 +68,12 @@ const { normalizeSuggestion,normalizePhoton,privatePhotonEndpoint,selectedPrimar
     assert.equal(photonUrl.searchParams.get('limit'),'6');
     assert.equal(photonUrl.searchParams.get('lat'),'25.6');
     assert.equal(photonUrl.searchParams.get('lon'),'-80.4');
+
+    const beforePhotonCache=calls.length;
+    await searchPlaces('Zoo Miami',{lat:25.6,lng:-80.4});
+    assert.equal(calls.length,beforePhotonCache,'private Photon cache retained');
+    await Promise.all([searchPlaces('Photon concurrent q32',null),searchPlaces('Photon concurrent q32',null)]);
+    assert.equal(calls.length,beforePhotonCache+1,'private Photon in-flight coalescing retained');
 
     // The founder rejected Geoapify, even a configured key cannot use it.
     process.env.GEOAPIFY_API_KEY='synthetic-geo';
@@ -109,6 +117,9 @@ const { normalizeSuggestion,normalizePhoton,privatePhotonEndpoint,selectedPrimar
     };
     results=await searchPlaces('Photon Down HERE q52',null);
     assert.equal(results[0]?.source,'here');
+    const concurrentBefore=hereFallbacks;
+    await Promise.all([searchPlaces('Shared Photon outage q53',null),searchPlaces('Shared Photon outage q53',null)]);
+    assert.equal(hereFallbacks,concurrentBefore+2,'each failed Photon caller has its own HERE fallback');
     for(let i=0;i<20;i++)await searchPlaces('New Photon Failure '+i,null);
     assert.equal(hereFallbacks,10,'exceptional HERE capped per instance');
 

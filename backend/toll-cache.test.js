@@ -1,4 +1,4 @@
-// Verified, bounded toll reuse must never turn an unknown cost into zero.
+// Request-local toll authority must never turn an unknown cost into zero.
 const assert = require('node:assert/strict');
 process.env.HERE_API_KEY = 'nonsecret-unit-test-key';
 const { resolveTolls } = require('./tolls');
@@ -18,11 +18,11 @@ const { resolveTolls } = require('./tolls');
     ]);
     assert.equal(first.status, 'clear');
     assert.deepEqual(second, first);
-    assert.equal(calls, 1, 'identical simultaneous requests use one provider call');
+    assert.equal(calls, 2, 'independent simultaneous callers do not share HERE results');
     assert.deepEqual(await resolveTolls(pickup, arrival), first);
-    assert.equal(calls, 1, 'verified result is reused briefly');
+    assert.equal(calls, 3, 'a later caller receives a new provider response');
     await resolveTolls(pickup, { lat: 25.74, lng: -80.23 });
-    assert.equal(calls, 2, 'different destination must be independently verified');
+    assert.equal(calls, 4, 'different destination must be independently verified');
 
     const other = { lat: 25.71, lng: -80.20 };
     global.fetch = async () => { calls++; return { ok: false, status: 503 }; };
@@ -37,7 +37,7 @@ const { resolveTolls } = require('./tolls');
     const restored = await resolveTolls(pickup, other);
     assert.equal(restored.status, 'tolled', 'a prior failure must never cache an assumed zero');
     assert.equal(restored.tollCents, 125);
-    console.log('Verified-only toll cache and retry recovery passed');
+    console.log('Request-local toll authority and retry recovery passed');
   } finally {
     global.fetch = before;
   }
