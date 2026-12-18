@@ -33,6 +33,7 @@
     "minimatch": "11.0.10",
     "follow-redirects": "1.16.2",
     "websocket-driver": "0.8.3",
-    "fast-xml-parser": "5.12.1"
+    "fast-xml-parser": "5.12.1",
+    "semver": "7.8.6"
   }
 }
