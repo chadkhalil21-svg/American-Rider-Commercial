@@ -69,7 +69,7 @@ ogni controversia è di competenza dei tribunali della contea di Miami-Dade, Flo
 
 const PRIVACY_IT = `
 <h1>Informativa sulla Privacy</h1>
-<p class="updated">Ultimo aggiornamento: 13 ottobre 2026</p>
+<p class="updated">Ultimo aggiornamento: 18 dicembre 2026</p>
 
 <div class="panel">${GOVERNING}</div>
 
@@ -84,10 +84,10 @@ dati, non mostriamo pubblicità, e il numero della sua carta va a Stripe, mai a 
 <p>Usiamo i dati per identità, sicurezza, idoneità, prezzo, assegnazione dei viaggi, monitoraggio, tutele per gli adolescenti, pagamenti, rimborsi, assistenza e prevenzione delle frodi. La ricerca facoltativa sui prezzi richiede consenso separato.</p></section>
 
 <section><h2>3 · Destinatari</h2>
-<p>Google Firebase gestisce account e viaggi; Stripe elabora pagamenti senza che noi conserviamo numeri completi di carta; Render ospita il servizio. Fornitori di mappe, percorsi, pedaggi, verifiche, messaggi e notifiche ricevono solo le informazioni necessarie. L'Operatore assegnato e il tutore autorizzato possono vedere informazioni pertinenti; servizi di emergenza e autorità nei casi consentiti. Non vendiamo dati personali né mostriamo annunci.</p></section>
+<p>Google Firebase gestisce account e viaggi; Stripe elabora pagamenti senza che noi conserviamo numeri completi di carta; Google Cloud Run e Render ospitano l’API dell’applicazione e i servizi web di supporto. Fornitori di mappe, percorsi, pedaggi, verifiche, messaggi e notifiche ricevono solo le informazioni necessarie. L'Operatore assegnato e il tutore autorizzato possono vedere informazioni pertinenti; servizi di emergenza e autorità nei casi consentiti. Non vendiamo dati personali né mostriamo annunci.</p></section>
 
 <section><h2>4 · Conservazione ed eliminazione</h2>
-<p>Si può avviare l'eliminazione in Account > Elimina account. Una richiesta esterna all'app può essere inviata a americanrider.communications@gmail.com. I dati collegati vengono eliminati salvo quanto debba essere conservato per legge, ricevute, sicurezza, imposte, contestazioni o prevenzione delle frodi. Un viaggio in corso può ritardare il completamento. L'Assistenza gestisce richieste di accesso, correzione e informazioni sui periodi di conservazione.</p></section>
+<p>Si può avviare l'eliminazione in Account > Preferenze dell’Account > Elimina account. Una richiesta esterna all'app può essere inviata a americanrider.communications@gmail.com. I dati collegati vengono eliminati salvo quanto debba essere conservato per legge, ricevute, sicurezza, imposte, contestazioni o prevenzione delle frodi. Un viaggio in corso può ritardare il completamento. L'Assistenza gestisce richieste di accesso, correzione e informazioni sui periodi di conservazione.</p></section>
 
 <section><h2>4A · Ricerca facoltativa sui prezzi</h2>
 <p>Solo se acconsente espressamente quando viene mostrato il prezzo, registriamo la contea,

@@ -10,7 +10,7 @@
 // of the styling in the wrong tokens, under a tagline the app does not use.
 
 const UPDATED = 'October 23, 2026';
-const PRIVACY_UPDATED = 'October 13, 2026';
+const PRIVACY_UPDATED = 'December 18, 2026';
 
 const { page } = require('./shell');
 
@@ -118,7 +118,7 @@ price of each ride — that's what a receipt is made of.</li>
 <li><strong>Google Firebase</strong> — accounts and trip records.</li>
 <li><strong>Stripe</strong> — payments. Your card details go directly to Stripe; we never
 store a full card number.</li>
-<li><strong>Render</strong> — hosts our server.</li>
+<li><strong>Google Cloud Run and Render</strong> — host our application API and supporting web services.</li>
 <li><strong>Routing, maps and toll providers</strong> may receive route coordinates needed to calculate roads, traffic or regulated tolls.</li>
 <li><strong>Screening, storage, communications and notification service providers</strong> may handle only the information needed for their respective authorized service.</li>
 <li><strong>The assigned Operator</strong> receives relevant pickup, destination and safety information; a verified guardian may receive an eligible Teen's live Travel status, location and communications where the Family/Teen service is authorized.</li>
@@ -127,7 +127,7 @@ store a full card number.</li>
 <p>We don't sell your personal information to anyone, and we don't show ads.</p></section>
 
 <section><h2>4 · How long we keep it</h2>
-<p>You may initiate full account deletion from the in-app Account &gt; Delete Account screen, subject to verification and safe completion of any active Travel. You may also request deletion without the app through the public contact <a href="mailto:americanrider.communications@gmail.com?subject=American%20Rider%20Account%20Deletion">americanrider.communications@gmail.com</a>. We delete or de-identify linked account data as appropriate, while retaining only information reasonably necessary for lawful receipts, tax, fraud, safety, insurance claims, disputes or other legal obligations. We do not promise immediate erasure of records we must retain; you may request details through Patron Support.</p></section>
+<p>You may initiate full account deletion from the in-app Account &gt; Account Preferences &gt; Delete Account screen, subject to verification and safe completion of any active Travel. You may also request deletion without the app through the public contact <a href="mailto:americanrider.communications@gmail.com?subject=American%20Rider%20Account%20Deletion">americanrider.communications@gmail.com</a>. We delete or de-identify linked account data as appropriate, while retaining only information reasonably necessary for lawful receipts, tax, fraud, safety, insurance claims, disputes or other legal obligations. We do not promise immediate erasure of records we must retain; you may request details through Patron Support.</p></section>
 
 <section><h2>4A · Optional pricing research</h2>
 <p>Only if you actively choose to participate when a Travel price is displayed, we record
@@ -157,7 +157,7 @@ const ACCOUNT_DELETION_HTML = page(
 <h1>Delete your American Rider account</h1>
 <p class="lede">Your account and personal information remain under your control.</p>
 <section><h2>From the app</h2>
-<p>Open Account, choose <strong>Delete Account</strong>, and confirm your identity. If a Travel is active, your deletion request may need to wait until the Travel safely ends. We will not claim the deletion is complete before it is processed.</p></section>
+<p>Open Account, then Account Preferences, choose <strong>Delete Account</strong>, and confirm your identity. If a Travel is active, your deletion request may need to wait until the Travel safely ends. We will not claim the deletion is complete before it is processed.</p></section>
 <section><h2>Without the app</h2>
 <p>Send a request to <a href="mailto:americanrider.communications@gmail.com?subject=American%20Rider%20Account%20Deletion">americanrider.communications@gmail.com</a> with the subject <strong>American Rider Account Deletion</strong>. We will provide a secure way to verify your account; do not send passwords, payment card numbers, driver's licence images, or other sensitive documents by email.</p></section>
 <section><h2>What happens to the data</h2>
