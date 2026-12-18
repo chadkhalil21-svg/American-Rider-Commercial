@@ -74,7 +74,7 @@ relève des tribunaux du comté de Miami-Dade, Floride.</p></section>
 
 const PRIVACY_FR = `
 <h1>Politique de Confidentialité</h1>
-<p class="updated">Dernière mise à jour : 13 octobre 2026</p>
+<p class="updated">Dernière mise à jour : 18 décembre 2026</p>
 
 <div class="panel">${GOVERNING}</div>
 
@@ -90,10 +90,10 @@ transmis à Stripe, jamais à nous.</div>
 <p>Ces informations servent à l'identification, la sécurité, l'admissibilité, la tarification, la répartition des trajets, leur suivi, les contrôles Famille/Adolescents, les paiements, les remboursements, l'assistance et la prévention de la fraude. Les études facultatives de prix nécessitent un consentement distinct.</p></section>
 
 <section><h2>3 · Destinataires</h2>
-<p>Google Firebase traite les comptes et trajets ; Stripe traite les paiements sans que nous conservions les numéros complets de carte ; Render héberge les services. Les prestataires d'itinéraires, de cartes, de péages, de contrôle, de messagerie et de notifications ne reçoivent que les informations nécessaires. L'Opérateur affecté et le responsable légal autorisé peuvent recevoir les données pertinentes pour le trajet ; les autorités ou secours lorsque cela est justifié. Nous ne vendons pas les données personnelles et n'affichons pas de publicité.</p></section>
+<p>Google Firebase traite les comptes et trajets ; Stripe traite les paiements sans que nous conservions les numéros complets de carte ; Google Cloud Run et Render hébergent l’API de l’application et les services web associés. Les prestataires d'itinéraires, de cartes, de péages, de contrôle, de messagerie et de notifications ne reçoivent que les informations nécessaires. L'Opérateur affecté et le responsable légal autorisé peuvent recevoir les données pertinentes pour le trajet ; les autorités ou secours lorsque cela est justifié. Nous ne vendons pas les données personnelles et n'affichons pas de publicité.</p></section>
 
 <section><h2>4 · Conservation et suppression</h2>
-<p>La rubrique Compte > Supprimer le compte permet de demander sa suppression dans l'application. La demande peut aussi être envoyée sans l'application à americanrider.communications@gmail.com. Les données liées sont supprimées, sauf les dossiers dont la conservation est justifiée par la loi, les reçus, la sécurité, la fiscalité, les litiges ou la prévention de la fraude. Un trajet actif peut différer la fin du traitement. L'Assistance traite les demandes d'accès, de correction et de durée de conservation.</p></section>
+<p>La rubrique Compte > Paramètres > Supprimer le compte permet de demander sa suppression dans l'application. La demande peut aussi être envoyée sans l'application à americanrider.communications@gmail.com. Les données liées sont supprimées, sauf les dossiers dont la conservation est justifiée par la loi, les reçus, la sécurité, la fiscalité, les litiges ou la prévention de la fraude. Un trajet actif peut différer la fin du traitement. L'Assistance traite les demandes d'accès, de correction et de durée de conservation.</p></section>
 
 <section><h2>4A · Étude facultative des tarifs</h2>
 <p>Uniquement si vous acceptez expressément lorsque le prix est affiché, nous enregistrons

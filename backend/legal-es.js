@@ -79,7 +79,7 @@ Florida.</p></section>
 
 const PRIVACY_ES = `
 <h1>Política de Privacidad</h1>
-<p class="updated">Última actualización: 13 de octubre de 2026</p>
+<p class="updated">Última actualización: 18 de diciembre de 2026</p>
 
 <div class="panel">${GOVERNING}</div>
 
@@ -94,10 +94,10 @@ datos, no mostramos publicidad, y el número de su tarjeta va a Stripe, nunca a 
 <p>Usamos los datos para identidad, seguridad, cumplimiento, verificación, precios, asignación de viajes, seguimiento, protección de adolescentes y tutores, pagos, reembolsos, atención y prevención del fraude. Los estudios opcionales de precios requieren consentimiento aparte.</p></section>
 
 <section><h2>3 · Destinatarios</h2>
-<p>Google Firebase almacena cuentas y viajes; Stripe procesa pagos sin que almacenemos números completos de tarjeta; Render aloja los servicios. Proveedores de mapas, rutas, peajes, verificaciones, mensajes y notificaciones reciben solo los datos necesarios para prestar el servicio. Compartimos información pertinente con el Operador asignado, el tutor autorizado durante viajes de adolescentes y, cuando corresponda, servicios de emergencia o autoridades. No vendemos datos personales ni mostramos publicidad.</p></section>
+<p>Google Firebase almacena cuentas y viajes; Stripe procesa pagos sin que almacenemos números completos de tarjeta; Google Cloud Run y Render alojan la API de la aplicación y los servicios web auxiliares. Proveedores de mapas, rutas, peajes, verificaciones, mensajes y notificaciones reciben solo los datos necesarios para prestar el servicio. Compartimos información pertinente con el Operador asignado, el tutor autorizado durante viajes de adolescentes y, cuando corresponda, servicios de emergencia o autoridades. No vendemos datos personales ni mostramos publicidad.</p></section>
 
 <section><h2>4 · Conservación y eliminación</h2>
-<p>La opción Cuenta > Eliminar cuenta permite iniciar la eliminación desde la aplicación. También puede solicitarla fuera de ella por correo electrónico a americanrider.communications@gmail.com. Eliminamos los datos asociados, salvo los registros que debamos conservar por ley o para recibos, seguridad, impuestos, reclamaciones, fraude y disputas; la eliminación puede estar pendiente mientras exista un viaje activo. Consulte Asistencia para solicitar acceso, corrección o detalles de conservación.</p></section>
+<p>La opción Cuenta > Configuración > Eliminar cuenta permite iniciar la eliminación desde la aplicación. También puede solicitarla fuera de ella por correo electrónico a americanrider.communications@gmail.com. Eliminamos los datos asociados, salvo los registros que debamos conservar por ley o para recibos, seguridad, impuestos, reclamaciones, fraude y disputas; la eliminación puede estar pendiente mientras exista un viaje activo. Consulte Asistencia para solicitar acceso, corrección o detalles de conservación.</p></section>
 
 <section><h2>4A · Estudio opcional de precios</h2>
 <p>Solo si usted acepta expresamente al ver el precio de un viaje, registramos el condado,

@@ -69,7 +69,7 @@ Gerichte des Miami-Dade County, Florida, zuständig.</p></section>
 
 const PRIVACY_DE = `
 <h1>Datenschutzerklärung</h1>
-<p class="updated">Zuletzt aktualisiert: 13. Oktober 2026</p>
+<p class="updated">Zuletzt aktualisiert: 18. Dezember 2026</p>
 
 <div class="panel">${GOVERNING}</div>
 
@@ -84,10 +84,10 @@ wir zeigen keine Werbung, und Ihre Kartennummer geht an Stripe, niemals an uns.<
 <p>Wir verarbeiten diese Daten für Identität, Sicherheit, Berechtigung, Preisberechnung, Fahrtvermittlung, Fahrtverfolgung, Familien-/Jugendschutz, Zahlungen, Erstattungen, Support und Betrugsabwehr. Die freiwillige Preisforschung erfordert eine gesonderte Zustimmung.</p></section>
 
 <section><h2>3 · Empfänger</h2>
-<p>Google Firebase verwaltet Konten und Fahrten; Stripe verarbeitet Zahlungen, ohne dass wir vollständige Kartennummern speichern; Render hostet den Dienst. Karten-, Routen-, Maut-, Prüf-, Nachrichten- und Benachrichtigungsdienste erhalten erforderliche Informationen. Zugewiesene Operatoren und berechtigte Erziehungsberechtigte erhalten fahrtbezogene Daten; Rettungsdienste und Behörden nur im erforderlichen bzw. gesetzlich vorgesehenen Umfang. Wir verkaufen keine personenbezogenen Daten und schalten keine Werbung.</p></section>
+<p>Google Firebase verwaltet Konten und Fahrten; Stripe verarbeitet Zahlungen, ohne dass wir vollständige Kartennummern speichern; Google Cloud Run und Render hosten die Anwendungs-API und die unterstützenden Webdienste. Karten-, Routen-, Maut-, Prüf-, Nachrichten- und Benachrichtigungsdienste erhalten erforderliche Informationen. Zugewiesene Operatoren und berechtigte Erziehungsberechtigte erhalten fahrtbezogene Daten; Rettungsdienste und Behörden nur im erforderlichen bzw. gesetzlich vorgesehenen Umfang. Wir verkaufen keine personenbezogenen Daten und schalten keine Werbung.</p></section>
 
 <section><h2>4 · Aufbewahrung und Löschung</h2>
-<p>Über Konto > Konto löschen können Sie die Löschung in der App veranlassen. Ohne App können Sie an americanrider.communications@gmail.com schreiben. Zugeordnete Daten werden gelöscht, außer soweit Aufbewahrung für Gesetze, Belege, Sicherheit, Steuerrecht, Streitfälle oder Betrugsabwehr erforderlich ist. Eine laufende Fahrt kann die endgültige Löschung verzögern. Support beantwortet Anträge auf Auskunft, Berichtigung und Informationen zur Speicherdauer.</p></section>
+<p>Über Konto > Einstellungen > Konto löschen können Sie die Löschung in der App veranlassen. Ohne App können Sie an americanrider.communications@gmail.com schreiben. Zugeordnete Daten werden gelöscht, außer soweit Aufbewahrung für Gesetze, Belege, Sicherheit, Steuerrecht, Streitfälle oder Betrugsabwehr erforderlich ist. Eine laufende Fahrt kann die endgültige Löschung verzögern. Support beantwortet Anträge auf Auskunft, Berichtigung und Informationen zur Speicherdauer.</p></section>
 
 <section><h2>4A · Freiwillige Preisstudie</h2>
 <p>Nur wenn Sie bei Anzeige des Fahrpreises ausdrücklich zustimmen, erfassen wir den
