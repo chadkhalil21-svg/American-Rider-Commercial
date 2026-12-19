@@ -1,0 +1,10 @@
+const assert = require('node:assert/strict');
+const { ageOn } = require('./family');
+const now = Date.parse('2026-12-19T12:00:00Z');
+for (const dob of ['2010-02-30','2011-02-29','2010-04-31','2010-2-01','2010-13-01','2010-00-01','',null,20100101]) assert.equal(ageOn(dob,now),null,String(dob));
+assert.equal(ageOn('2012-02-29',now),14);
+assert.equal(ageOn('2013-12-19',now),13);
+assert.equal(ageOn('2013-12-20',now),12);
+assert.equal(ageOn('2008-12-19',now),18);
+assert.equal(ageOn('2008-12-20',now),17);
+console.log('Family calendar validation passed');
