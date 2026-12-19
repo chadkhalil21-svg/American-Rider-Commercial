@@ -10,7 +10,9 @@ const tokenHash=(v)=>crypto.createHash('sha256').update(String(v||'')).digest('h
 const INVITE_TTL_MS=7*24*60*60*1000;
 
 function ageOn(dob, now=Date.now()){
-  const d=new Date(String(dob||'')+'T00:00:00Z'); if(!Number.isFinite(d.getTime())) return null;
+  if(typeof dob!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
+  const d=new Date(dob+'T00:00:00Z');
+  if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==dob) return null;
   const n=new Date(now); let a=n.getUTCFullYear()-d.getUTCFullYear();
   if(n.getUTCMonth()<d.getUTCMonth() || (n.getUTCMonth()===d.getUTCMonth()&&n.getUTCDate()<d.getUTCDate())) a--;
   return a;
@@ -79,7 +81,8 @@ async function revokeFamilyLink({id,guardianUid,now=Date.now()}){
 async function listFamilyLinks({uid,now=Date.now()}){const db=adminDb();if(!db)return {ok:false,reason:adminStatus().reason};const [g,t]=await Promise.all([db.collection(COLLECTION).where('guardianUid','==',String(uid)).get(),db.collection(COLLECTION).where('teenUid','==',String(uid)).get()]);const seen=new Map();for(const d of [...g.docs,...t.docs]){const x={id:d.id,...d.data()};seen.set(d.id,{id:d.id,status:x.status,role:String(x.guardianUid)===String(uid)?'guardian':'teen',guardianName:x.guardianName,teenName:x.teenName,eligible:x.status==='active'&&ageOn(x.teenDob,now)>=MIN_AGE&&ageOn(x.teenDob,now)<=MAX_AGE,inviteExpiresAt:x.status==='invited'?x.inviteExpiresAt:null});}return {ok:true,links:[...seen.values()]};}
 async function activeFamilyLink({id,guardianUid=null,teenUid=null,now=Date.now()}){
  const db=adminDb();if(!db)return null;const s=await db.collection(COLLECTION).doc(String(id)).get();if(!s.exists)return null;const x={id:s.id,...s.data()};
- if(x.status!=='active'||ageOn(x.teenDob,now)<MIN_AGE||ageOn(x.teenDob,now)>MAX_AGE)return null;
+ const age=ageOn(x.teenDob,now);
+ if(x.status!=='active'||age===null||age<MIN_AGE||age>MAX_AGE)return null;
  if(guardianUid&&String(x.guardianUid)!==String(guardianUid))return null;if(teenUid&&String(x.teenUid)!==String(teenUid))return null;return x;
 }
 async function normalizeTeenParty({familyLinkId,requesterUid,bookerUid,journeyNo=null,now=Date.now()}){
