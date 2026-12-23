@@ -2,7 +2,7 @@ const assert = require('assert');
 const fs = require('fs');
 const { closeOperationalAccount } = require('./accountclosure');
 
-function fakeDb({ traveler = [], operator = [], scheduled = [], advance = null } = {}) {
+function fakeDb({ traveler = [], operator = [], scheduled = [], advance = null, scheduledAfterFence = [] } = {}) {
   const operations = [];
   const rows = { rides: { travelerUid: traveler, operatorId: operator }, scheduled_rides: { travelerUid: scheduled } };
   const refs = (names) => names.map((name) => {
@@ -17,7 +17,7 @@ function fakeDb({ traveler = [], operator = [], scheduled = [], advance = null }
       for(const w of writes)await w();return result;},
     collection(name) {
       return {
-        where(field) { return { get: async () => ({ docs: refs(rows[name]?.[field] || []) }) }; },
+        where(field) { return { get: async () => ({ docs: refs([...(rows[name]?.[field] || []), ...(name==='scheduled_rides' && operations.some(x=>x[0]==='set'&&x[1]==='account_closures/u')?scheduledAfterFence:[])]) }) }; },
         doc(id) { return {
           get: async () => ({ exists: true, data: () => ({}) }),
           set: async (value, options) => { operations.push(['set', `${name}/${id}`, value, options]); },
@@ -43,6 +43,12 @@ function fakeDb({ traveler = [], operator = [], scheduled = [], advance = null }
   assert.deepStrictEqual(await closeOperationalAccount({db:advanced,uid:'u'}),{ok:false,code:'active_travel'});
   assert.ok(advanced.operations.some((x)=>x[0]==='set'&&x[1]==='account_closures/u'), 'the server-owned account fence blocks new bookings');
   assert.equal(advanced.operations.filter((x)=>x[0]==='delete').length,0,'a racing scheduler claim cannot be erased');
+  const racedReservation = fakeDb({scheduledAfterFence:['reserved:S-new']});
+  assert.deepStrictEqual(await closeOperationalAccount({db:racedReservation,uid:'u'}),{ok:true,cancelledScheduled:1});
+  assert.ok(racedReservation.operations.some(x=>x[0]==='delete'&&x[1]==='reserved:S-new'));
+  const racedCharge = fakeDb({scheduledAfterFence:['dispatching:S-new']});
+  assert.deepStrictEqual(await closeOperationalAccount({db:racedCharge,uid:'u'}),{ok:false,code:'active_travel'});
+  assert.equal(racedCharge.operations.filter(x=>x[0]==='delete').length,0);
   const db = fakeDb({ traveler: ['completed:T-1'], operator: ['cancelled:T-2'], scheduled: ['reserved:S-1', 'reserved:S-2'] });
   assert.deepStrictEqual(await closeOperationalAccount({ db, uid: 'u', now: 123 }), { ok: true, cancelledScheduled: 2 });
   assert.deepStrictEqual(db.operations, [
