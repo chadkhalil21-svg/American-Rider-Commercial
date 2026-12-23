@@ -4559,7 +4559,7 @@ app.post('/travel/schedule', requireAuth, LIMITS.dispatch, requireFreshAuth, req
   if (atMs <= Date.now()) {
     return res.status(400).json({ error: 'Scheduled Travel must be set for a future time.', code: 'scheduled_time_required' });
   }
-  const partyResult = await normalizeParty(b, { uid: req.uid, name: req.name || b.bookerName || b.travelerName || '' });
+  const partyResult = await normalizeParty({...b,journeyNo:null}, { uid: req.uid, name: req.name || b.bookerName || b.travelerName || '' });
   if (!partyResult.ok) return res.status(400).json({ error: partyResult.error, code: partyResult.code });
   const party = partyResult.party;
   const clientAmount = Number(b.costCents);
@@ -4645,9 +4645,12 @@ app.post('/travel/schedule', requireAuth, LIMITS.dispatch, requireFreshAuth, req
       const previous=await tx.get(ref);
       if(account.exists&&account.data()?.closingAt)return false;
       if(previous.exists) return previous.data();
+      const familyDenial=await family.familyBookingDenial(tx,db,req.uid,record.party,Date.now());
+      if(familyDenial)return {familyDenial};
       tx.create(ref,record);return true;
     });
     if(!created)return res.status(409).json({code:'account_closing',error:'Account closure is in progress.'});
+    if(created.familyDenial)return res.status(409).json({code:created.familyDenial,error:'Family authorization or account is unavailable.'});
     if(created!==true&&(created.travelerUid!==req.uid || created.requestFingerprint!==identity.fingerprint ||
         created.consentCents!==clientAmount || created.status==='cancelled')) return res.status(409).json({code:'reservation_conflict'});
     res.json({ id: ref.id, ...(created===true?record:created) });

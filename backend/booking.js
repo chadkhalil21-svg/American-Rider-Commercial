@@ -1,6 +1,6 @@
 const { createHash } = require('node:crypto');
 const { matchOperator, distanceMiles } = require('./matching');
-const { ageOn, MIN_AGE, MAX_AGE } = require('./family');
+const { ageOn, MIN_AGE, MAX_AGE, familyBookingDenial } = require('./family');
 const { marketFor } = require('./markets');
 
 const deny = (status, code, error) => ({ status, body: { ok: false, code, error } });
@@ -30,7 +30,8 @@ async function prepareBooking({ db, uid, key, fingerprint, record, now = Date.no
     // Use the original Travel as the single authority: one indexed document read,
     // one atomic update, no new collection or background cleanup. Concurrent
     // bookings on other phones cannot both claim the same first Travel.
-    let firstRef = null;
+    let firstRef = null, verifiedContinuation=false;
+    let party=record.party;
     if (record.journey) {
       const firstId = String(record.journey.leg1RideId || '');
       if (!/^[a-f0-9]{40}$/.test(firstId) || firstId === id) {
@@ -53,9 +54,16 @@ async function prepareBooking({ db, uid, key, fingerprint, record, now = Date.no
       if (first.smartContinuationRideId) {
         return deny(409, 'smart_continuation_exists', 'The first Travel already has its second car reserved');
       }
+      // The original server-stamped party, not the request, is authoritative.
+      if(first.party){party={...first.party,...(first.party.teen?{continuedFromJourneyNo:first.tripNo}:{})};}
+      else if(record.party?.teen)return deny(409,'smart_continuation_invalid','The first Travel has no Family party');
+      verifiedContinuation=true;
     }
+    const familyDenial=await familyBookingDenial(tx,db,uid,party,now,verifiedContinuation);
+    if(familyDenial)return deny(409,familyDenial,'Family authorization or account is unavailable');
     tx.create(ref, {
       ...record,
+      ...(party!==undefined?{party}:{}),
       travelerUid: String(uid),
       bookingFingerprint: fingerprint,
       // Only newly created Travels may initiate the durable guarded transfer path.
@@ -117,15 +125,16 @@ async function assignPaidTravel({ db, uid, rideId, payment, candidate, now = Dat
     if (ride.party?.teen && (!ride.teenPickup?.required || !/^[0-9a-f]{64}$/.test(String(ride.teenPickup.hash || '')))) {
       return deny(409, 'teen_pin_unavailable', 'Teen pickup code has not been securely prepared');
     }
-    if (ride.party?.teen && !ride.party.continuedFromJourneyNo) {
+    if (ride.party?.teen) {
       const linkId = String(ride.party.familyLinkId || '');
       if (!linkId) return deny(409, 'family_authorization_required', 'Family authorization is not available');
       const linkSnap = await tx.get(db.collection('family_links').doc(linkId));
       const link = linkSnap.exists ? linkSnap.data() : null;
       const age = ageOn(link?.teenDob, now);
-      if (!link || link.status !== 'active' || age === null || age < MIN_AGE || age > MAX_AGE ||
-          String(link.guardianUid) !== String(ride.party.guardianUid) ||
-          String(link.teenUid) !== String(ride.party.teenUid)) {
+      const continuation=!!ride.journey&&ride.party.continuedFromJourneyNo===ride.journey.journeyNo;
+      if (!link || link.accountClosedAt || String(link.guardianUid) !== String(ride.party.guardianUid) ||
+          String(link.teenUid) !== String(ride.party.teenUid) ||
+          (!continuation&&(link.status !== 'active' || age === null || age < MIN_AGE || age > MAX_AGE))) {
         return deny(409, 'family_authorization_revoked', 'Family authorization is no longer active');
       }
     }
