@@ -137,7 +137,7 @@ async function assignPaidTravel({ db, uid, rideId, payment, candidate, now = Dat
       const linkSnap = await tx.get(db.collection('family_links').doc(linkId));
       const link = linkSnap.exists ? linkSnap.data() : null;
       const age = ageOn(link?.teenDob, now);
-      const continuation=!!ride.journey&&ride.party.continuedFromJourneyNo===ride.journey.journeyNo;
+      const continuation=!!ride.party.continuedFromJourneyNo&&!!ride.journey&&ride.party.continuedFromJourneyNo===ride.journey.journeyNo;
       if (!link || link.accountClosedAt || String(link.guardianUid) !== String(ride.party.guardianUid) ||
           String(link.teenUid) !== String(ride.party.teenUid) ||
           (!continuation&&(link.status !== 'active' || age === null || age < MIN_AGE || age > MAX_AGE))) {

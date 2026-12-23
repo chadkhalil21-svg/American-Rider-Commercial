@@ -134,6 +134,7 @@ async function main() {
   assert.deepEqual(db.data.get(`rides/${id}`).declinedBy, [operator.id]);
   db.data.set('family_links/family-1',{status:'active',guardianUid:'guardian',teenUid:'teen',
     teenDob:new Date(now-15*365*86400000).toISOString().slice(0,10)});
+  db.data.set('users/guardian',{name:'Guardian'});db.data.set('users/teen',{name:'Teen'});
   const familyParty={teen:true,familyLinkId:'family-1',guardianUid:'guardian',teenUid:'teen'};
   for(const [booker,other] of [['guardian','teen'],['teen','guardian']]){
     db.data.set('account_closures/'+other,{closingAt:now});
@@ -141,6 +142,10 @@ async function main() {
     assert.equal(result.body.code,'account_closing');
     db.data.delete('account_closures/'+other);
   }
+  db.data.delete('users/teen');
+  const oldDeleted=await prepareBooking({db,uid:'guardian',key:'family-legacy-deleted-0001',fingerprint:'route',record:{...quote,party:familyParty},now});
+  assert.equal(oldDeleted.body.code,'family_account_unavailable','stale Family link cannot book a missing profile');
+  db.data.set('users/teen',{name:'Teen'});
   db.data.set('family_links/family-1',{...db.data.get('family_links/family-1'),status:'revoked',accountClosedAt:now});
   const closed=await prepareBooking({db,uid:'guardian',key:'family-link-closed-00001',fingerprint:'route',record:{...quote,party:{...familyParty,continuedFromJourneyNo:'prior'}},now});
   assert.equal(closed.body.code,'family_authorization_revoked','closed identity cannot be used in a continuation');
