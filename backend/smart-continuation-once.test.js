@@ -12,7 +12,7 @@ const baseFirst={
  familyLinkId:'family1',travelerName:'Teen Traveler'}
 };
 function mockDb(first=baseFirst){
- const data=new Map([['rides/'+FIRST_ID,structuredClone(first)],['family_links/family1',{status:'revoked',guardianUid:'guardian',teenUid:'teen',teenDob:'2011-03-01'}]]);
+ const data=new Map([['rides/'+FIRST_ID,structuredClone(first)],['users/guardian',{name:'Guardian'}],['users/teen',{name:'Teen'}],['family_links/family1',{status:'revoked',guardianUid:'guardian',teenUid:'teen',teenDob:'2011-03-01'}]]);
  let chain=Promise.resolve();
  const ref=(collection,id)=>({id,path:collection+'/'+id});
  const db={

@@ -26,6 +26,8 @@ async function familyBookingDenial(tx,db,uid,party,now=Date.now(),verifiedContin
  for(const member of [guardian,teen]){
   const fence=await tx.get(db.collection('account_closures').doc(member));
   if(fence.exists&&fence.data()?.closingAt)return 'account_closing';
+  const profile=await tx.get(db.collection('users').doc(member));
+  if(!profile.exists)return 'family_account_unavailable';
  }
  const snap=await tx.get(db.collection(COLLECTION).doc(String(party.familyLinkId)));
  const link=snap.exists?snap.data():null;
