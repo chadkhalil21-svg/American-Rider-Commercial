@@ -27,7 +27,9 @@ const db = {collection(name){assert.equal(name,'lost_items');return {doc(id){ret
  const fs=require('node:fs'), path=require('node:path');
  const server=fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
  const rules=fs.readFileSync(path.join(__dirname,'..','firestore.rules'),'utf8');
- assert.ok(server.includes('authorizeTravelMessage({db,ride:r,uid'), 'server must invoke shared identity guard');
+ const safety=fs.readFileSync(path.join(__dirname,'travel-message-safety.js'),'utf8');
+ assert.ok(server.includes('persistModeratedMessage({db,rideId,sender:uid'), 'server must use moderated transactional send');
+ assert.ok(safety.includes('authorizeTravelMessage({db,ride,uid:sender,lostItemId,readDoc:ref=>tx.get(ref)}'), 'moderated send must invoke shared identity guard in transaction');
  assert.ok(/match \/messages\/\{messageId\} \{[\s\S]*?allow create: if false;/.test(rules), 'direct client message spoofing blocked');
  console.log('PASS pre-pickup and active travel messaging, identity checks and verified lost-item follow-up');
 })().catch(e=>{console.error(e);process.exitCode=1});
