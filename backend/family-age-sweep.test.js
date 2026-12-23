@@ -7,10 +7,12 @@ const now=Date.UTC(2026,9,15,12);
 const rows={
  family_links:{
   aged:{status:'active',teenDob:'2008-10-15'},
+  malformed:{status:'active',teenDob:'2007-02-30'},
   young:{status:'active',teenDob:'2011-10-15'}
  },
  scheduled_rides:{
   young_booking:{status:'reserved',party:{teen:true,familyLinkId:'young'}},
+  malformed_booking:{status:'reserved',party:{teen:true,familyLinkId:'malformed'}},
   unrelated:{status:'reserved',party:{teen:false}}
  }
 };
@@ -64,13 +66,17 @@ delete require.cache[familyPath];
 (async()=>{try{
  const {sweepFamilyAgeOut}=require('./family');
  const out=await sweepFamilyAgeOut({now});
- assert.equal(out.ok,true);
+ assert.equal(out.ok,false,'malformed historical DOB must be reported for reconciliation');
+ assert.equal(rows.family_links.malformed.status,'active','do not destructively mutate uncertain legacy data');
  assert.equal(out.agedOut,1);
+ assert.equal(out.invalidBirthDates,1);
+ assert.match(out.reason,/Operations reconciliation/);
  assert.equal(out.cancelledScheduledTravels,102);
  assert.equal(rows.family_links.aged.status,'aged_out');
  assert.equal(rows.family_links.young.status,'active');
  assert.equal(rows.scheduled_rides.race.status,'dispatching','do not cancel a journey already claimed by the scheduler');
  assert.equal(rows.scheduled_rides.young_booking.status,'reserved');
+ assert.equal(rows.scheduled_rides.malformed_booking.status,'reserved','legacy reservations require reconciliation, not automatic cancellation');
  assert.equal(rows.scheduled_rides.unrelated.status,'reserved');
  assert(scheduledQueries>=2&&scheduledQueries<=5,'bounded queries must advance through multiple pages');
  assert.equal(queryLimitMax,100);
