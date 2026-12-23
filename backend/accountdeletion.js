@@ -1,5 +1,6 @@
 const { closeOperationalAccount } = require('./accountclosure');
 const {purgeForAccount:erasePriceViews}=require('./quote-view-store');
+const {purgeMessageBlocks}=require('./travel-message-safety');
 
 const RETRY_MS = 60_000;
 const PAGE = 25;
@@ -35,7 +36,8 @@ async function finalizeAccountDeletion({ db, auth, uid, now = Date.now() }) {
     // Clear optional, linkable quote research before dropping the durable
     // account-closure fence. Page overflow is resumed by the existing worker.
     const research=await erasePriceViews({db,uid});
-    if(!research.complete){
+    const blocks=await purgeMessageBlocks({db,uid});
+    if(!research.complete||!blocks.complete){
       await fence.set({state:'auth_deleted',nextCheckAt:now+RETRY_MS},{merge:true});
       return {ok:true,profileRemoved:false,profileCleanupPending:true};
     }
@@ -80,7 +82,8 @@ async function sweepAccountDeletion({ db, auth, now = Date.now() }) {
     try {
       await db.collection('users').doc(snap.id).delete();
       const research=await erasePriceViews({db,uid:snap.id});
-      if(!research.complete){
+      const blocks=await purgeMessageBlocks({db,uid:snap.id});
+      if(!research.complete||!blocks.complete){
         pending++;
         await fence.set({state:'auth_deleted',nextCheckAt:now+RETRY_MS},{merge:true});
         continue;
