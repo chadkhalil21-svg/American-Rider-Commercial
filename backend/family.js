@@ -142,6 +142,9 @@ async function sweepFamilyAgeOut({now=Date.now()}={}){
    let changed=0;
    for(const r of reserved.docs){
     const cancelled=await db.runTransaction(async tx=>{
+     const family=await tx.get(d.ref),link=family.exists?family.data():null;
+     const currentAge=link?ageOn(link.teenDob,now):null;
+     if(link?.status!=='active'||currentAge===null||currentAge<18)return false;
      const latest=await tx.get(r.ref),v=latest.exists?latest.data():null;
      if(v?.status!=='reserved'||v.party?.teen!==true||
        String(v.party?.familyLinkId)!==String(d.id))return false;

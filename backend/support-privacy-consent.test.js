@@ -20,9 +20,9 @@ const support=load('support.js',{'@anthropic-ai/sdk':FakeAI,'./env':env});
 const operator=load('operatorsupport.js',{'@anthropic-ai/sdk':FakeAI,'./env':env,'./support':support});
 (async()=>{
   for(const language of ['en','es','fr','it','de']){
-    for(const description of ['Ordinary fare question','A safety concern']){
-      const traveler=await support.resolveIssue({description,trip:{no:'SYNTHETIC'},language,category:'billing'});
-      const result=await operator.resolveOperatorIssue({description,travel:{no:'SYNTHETIC'},language});
+    for(const [description,category] of [['Ordinary fare question','billing'],['A safety concern','safety'],['accident','billing'],['hubo un accidente','billing']]){
+      const traveler=await support.resolveIssue({description,trip:{no:'SYNTHETIC'},language,category,consent:true,thirdPartyAiConsent:true});
+      const result=await operator.resolveOperatorIssue({description,travel:{no:'SYNTHETIC'},language,consent:true,thirdPartyAiConsent:true});
       assert.equal(traveler.action,'escalate');assert.equal(traveler.forced,true);
       assert.equal(result.action,'escalate');assert.equal(result.forced,true);
     }
