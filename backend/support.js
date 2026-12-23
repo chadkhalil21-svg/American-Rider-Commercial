@@ -233,6 +233,11 @@ const TOOL = {
  * Always resolves — a thrown model error becomes an escalation, because the one outcome
  * that must never happen is a traveler being told nothing.
  */
+// Build 60 has no explicit informed opt-in to third-party AI support processing.
+// Do not let a configured API key, caller field, or environment variable enable it.
+// Re-enabling requires a reviewed consent flow covering the actual data disclosed.
+function thirdPartySupportConsentAvailable() { return false; }
+
 async function resolveIssue({ description, trip, language, category }) {
   const lang = langOf(language);
   // The Safety row on the screen says "always reaches a person". Until 15 Sept 2026 that was
@@ -253,6 +258,15 @@ async function resolveIssue({ description, trip, language, category }) {
       action: 'escalate',
       message: supportMessage('forced', lang),
       reason: 'Matched a category that must always reach a person.',
+      forced: true,
+    };
+  }
+
+  if (!thirdPartySupportConsentAvailable()) {
+    return {
+      action: 'escalate',
+      message: supportMessage('forced', lang),
+      reason: 'Third-party AI support requires explicit informed permission.',
       forced: true,
     };
   }
@@ -314,4 +328,4 @@ async function resolveIssue({ description, trip, language, category }) {
 // reporting a passenger's conduct is a safety report exactly as a traveler reporting an
 // operator's is. Two copies of that list would drift, and the copy that drifted would be the
 // one nobody was reading when it mattered.
-module.exports = { resolveIssue, MAX_AUTO_CREDIT_CENTS, MAX_OUT_OF_POCKET_CENTS, mustReachHuman, supportMessage, replySender, langOf, ALWAYS_HUMAN, LANGUAGES };
+module.exports = { thirdPartySupportConsentAvailable, resolveIssue, MAX_AUTO_CREDIT_CENTS, MAX_OUT_OF_POCKET_CENTS, mustReachHuman, supportMessage, replySender, langOf, ALWAYS_HUMAN, LANGUAGES };
