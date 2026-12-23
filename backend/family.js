@@ -17,12 +17,40 @@ function ageOn(dob, now=Date.now()){
   if(n.getUTCMonth()<d.getUTCMonth() || (n.getUTCMonth()===d.getUTCMonth()&&n.getUTCDate()<d.getUTCDate())) a--;
   return a;
 }
+// One transaction reads both participants' closure fences and the authoritative
+// link before creating a booking. A deleted/closing party cannot be booked for.
+async function familyBookingDenial(tx,db,uid,party,now=Date.now(),verifiedContinuation=false){
+ if(party?.teen!==true)return null;
+ const guardian=String(party.guardianUid||''),teen=String(party.teenUid||'');
+ if(!guardian||!teen||guardian===teen||![guardian,teen].includes(String(uid))||!party.familyLinkId)return 'family_authorization_required';
+ for(const member of [guardian,teen]){
+  const fence=await tx.get(db.collection('account_closures').doc(member));
+  if(fence.exists&&fence.data()?.closingAt)return 'account_closing';
+ }
+ const snap=await tx.get(db.collection(COLLECTION).doc(String(party.familyLinkId)));
+ const link=snap.exists?snap.data():null;
+ if(!link||link.accountClosedAt||String(link.guardianUid)!==guardian||String(link.teenUid)!==teen)return 'family_authorization_revoked';
+ // Existing Smart continuation can survive ordinary consent revocation/age-out,
+ // but must not survive deletion of a participant's identity.
+ if(verifiedContinuation)return null;
+ const age=ageOn(link.teenDob,now);
+ return link.status==='active'&&age!==null&&age>=MIN_AGE&&age<=MAX_AGE?null:'family_authorization_revoked';
+}
+async function familyAccountOpen(tx,db,uid){
+ const fence=await tx.get(db.collection('account_closures').doc(String(uid)));
+ const profile=await tx.get(db.collection('users').doc(String(uid)));
+ return !(fence.exists&&fence.data()?.closingAt)&&profile.exists;
+}
 async function createFamilyInvite({guardianUid,guardianName,teenName,teenEmail,teenDob,now=Date.now()}){
  const db=adminDb(); if(!db)return {ok:false,reason:adminStatus().reason};
  const age=ageOn(teenDob,now); if(age===null||age<MIN_AGE||age>MAX_AGE)return {ok:false,reason:'Teen Traveler must be 13–17.'};
  const ref=db.collection(COLLECTION).doc();
  const inviteToken=code();
- await ref.set({guardianUid:String(guardianUid),guardianName:clean(guardianName),teenUid:null,teenName:clean(teenName),teenEmail:clean(teenEmail,160).toLowerCase(),teenDob:String(teenDob),status:'invited',inviteTokenHash:tokenHash(inviteToken),inviteExpiresAt:now+INVITE_TTL_MS,createdAt:now,updatedAt:now,revokedAt:null});
+ const created=await db.runTransaction(async tx=>{
+  if(!await familyAccountOpen(tx,db,guardianUid))return false;
+  tx.set(ref,{guardianUid:String(guardianUid),guardianName:clean(guardianName),teenUid:null,teenName:clean(teenName),teenEmail:clean(teenEmail,160).toLowerCase(),teenDob:String(teenDob),status:'invited',inviteTokenHash:tokenHash(inviteToken),inviteExpiresAt:now+INVITE_TTL_MS,createdAt:now,updatedAt:now,revokedAt:null});return true;
+ });
+ if(!created)return {ok:false,reason:'Account unavailable or closing.'};
  return {ok:true,id:ref.id,inviteToken};
 }
 async function acceptFamilyInvite({id,inviteToken,teenUid,teenEmail,emailVerified=false,now=Date.now()}){
@@ -33,6 +61,7 @@ async function acceptFamilyInvite({id,inviteToken,teenUid,teenEmail,emailVerifie
   if(!emailVerified||!teenEmail||String(x.teenEmail||'').toLowerCase()!==String(teenEmail).trim().toLowerCase())return {ok:false,reason:'Invite must be accepted by the verified Teen account it was addressed to.'};
   if(String(x.guardianUid)===String(teenUid))return {ok:false,reason:'Guardian and Teen accounts must be different.'};
   if((ageOn(x.teenDob,now)||0)<MIN_AGE||(ageOn(x.teenDob,now)||99)>MAX_AGE)return {ok:false,reason:'Teen Traveler is not eligible.'};
+  if(!await familyAccountOpen(tx,db,x.guardianUid)||!await familyAccountOpen(tx,db,teenUid))return {ok:false,reason:'Account unavailable or closing.'};
   tx.set(ref,{teenUid:String(teenUid),status:'active',inviteTokenHash:null,inviteExpiresAt:null,acceptedAt:now,updatedAt:now},{merge:true});return {ok:true,id:ref.id};
  });
 }
@@ -82,7 +111,7 @@ async function listFamilyLinks({uid,now=Date.now()}){const db=adminDb();if(!db)r
 async function activeFamilyLink({id,guardianUid=null,teenUid=null,now=Date.now()}){
  const db=adminDb();if(!db)return null;const s=await db.collection(COLLECTION).doc(String(id)).get();if(!s.exists)return null;const x={id:s.id,...s.data()};
  const age=ageOn(x.teenDob,now);
- if(x.status!=='active'||age===null||age<MIN_AGE||age>MAX_AGE)return null;
+ if(x.accountClosedAt||x.status!=='active'||age===null||age<MIN_AGE||age>MAX_AGE)return null;
  if(guardianUid&&String(x.guardianUid)!==String(guardianUid))return null;if(teenUid&&String(x.teenUid)!==String(teenUid))return null;return x;
 }
 async function normalizeTeenParty({familyLinkId,requesterUid,bookerUid,journeyNo=null,now=Date.now()}){
@@ -176,4 +205,4 @@ async function sweepFamilyAgeOut({now=Date.now()}={}){
   ...(incomplete?{reason:invalidBirthDates?'Invalid historical Family birth dates require Operations reconciliation; no invalid records were automatically aged out.':'Age-out reconciliation is not complete; remaining Families will be checked on the next bounded pass.'}:{})};
 }
 function operatorTeenView(p={}){return p.teen===true?{travelerName:clean(p.travelerName),bookedForAnother:p.bookedForAnother===true,teen:true,guardianName:clean(p.guardianName),pinRequired:true}:{travelerName:clean(p.travelerName||'Traveler'),bookedForAnother:p.bookedForAnother===true,teen:false};}
-module.exports={COLLECTION,MIN_AGE,MAX_AGE,ageOn,createFamilyInvite,acceptFamilyInvite,revokeFamilyLink,listFamilyLinks,activeFamilyLink,normalizeTeenParty,listGuardianActiveTravels,sweepFamilyAgeOut,operatorTeenView};
+module.exports={familyBookingDenial,COLLECTION,MIN_AGE,MAX_AGE,ageOn,createFamilyInvite,acceptFamilyInvite,revokeFamilyLink,listFamilyLinks,activeFamilyLink,normalizeTeenParty,listGuardianActiveTravels,sweepFamilyAgeOut,operatorTeenView};
