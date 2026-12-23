@@ -8,11 +8,13 @@ const rows={
  family_links:{
   aged:{status:'active',teenDob:'2008-10-15'},
   malformed:{status:'active',teenDob:'2007-02-30'},
+  corrected:{status:'active',teenDob:'2008-10-15'},
   young:{status:'active',teenDob:'2011-10-15'}
  },
  scheduled_rides:{
   young_booking:{status:'reserved',party:{teen:true,familyLinkId:'young'}},
   malformed_booking:{status:'reserved',party:{teen:true,familyLinkId:'malformed'}},
+  corrected_booking:{status:'reserved',party:{teen:true,familyLinkId:'corrected'}},
   unrelated:{status:'reserved',party:{teen:false}}
  }
 };
@@ -22,6 +24,7 @@ let scheduledQueries=0,queryLimitMax=0,raced=false;
 const snapshot=(col,id)=>({exists:!!rows[col]?.[id],id,data:()=>structuredClone(rows[col][id]||{}),ref:reference(col,id)});
 function reference(col,id){return {id,
  async get(){
+  if(col==='family_links'&&id==='corrected')rows.family_links.corrected.teenDob='2011-10-15';
   if(col==='scheduled_rides'&&id==='race'&&!raced){raced=true;rows.scheduled_rides.race.status='dispatching';}
   return snapshot(col,id);
  },
@@ -34,7 +37,7 @@ function query(col,filters=[],limit=null){return {
  async get(){
   if(col==='scheduled_rides'){
    scheduledQueries++;
-   assert(filters.some(([f,o,v])=>f==='party.familyLinkId'&&o==='=='&&v==='aged'),'query must target the exact Family');
+   assert(filters.some(([f,o,v])=>f==='party.familyLinkId'&&o==='=='&&['aged','corrected'].includes(v)),'query must target the exact Family');
    assert(filters.some(([f,o,v])=>f==='status'&&o==='=='&&v==='reserved'),'query must target only reserved Travels');
    assert(Number.isInteger(limit)&&limit<=100,'queries must be page-bounded');
    queryLimitMax=Math.max(queryLimitMax,limit);
@@ -76,6 +79,8 @@ delete require.cache[familyPath];
  assert.equal(rows.family_links.young.status,'active');
  assert.equal(rows.scheduled_rides.race.status,'dispatching','do not cancel a journey already claimed by the scheduler');
  assert.equal(rows.scheduled_rides.young_booking.status,'reserved');
+ assert.equal(rows.scheduled_rides.corrected_booking.status,'reserved','concurrent DOB correction must preserve reservation');
+ assert.equal(rows.family_links.corrected.status,'active');
  assert.equal(rows.scheduled_rides.malformed_booking.status,'reserved','legacy reservations require reconciliation, not automatic cancellation');
  assert.equal(rows.scheduled_rides.unrelated.status,'reserved');
  assert(scheduledQueries>=2&&scheduledQueries<=5,'bounded queries must advance through multiple pages');
