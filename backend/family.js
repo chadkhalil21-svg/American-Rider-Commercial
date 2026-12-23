@@ -125,10 +125,12 @@ async function sweepFamilyAgeOut({now=Date.now()}={}){
  // Read 101 solely to distinguish full completion from deferred age-outs.
  const due=await db.collection(COLLECTION).where('status','==','active')
    .where('teenDob','<=',cutoff).limit(101).get();
- let agedOut=0,cancelledScheduledTravels=0,incomplete=due.docs.length>100;
+ let agedOut=0,cancelledScheduledTravels=0,invalidBirthDates=0,incomplete=due.docs.length>100;
  for(const d of due.docs.slice(0,100)){
   const x=d.data()||{},age=ageOn(x.teenDob,now);
-  if(age===null||age<18)continue;
+  // Invalid legacy dates must remain visible for reconciliation, not report a successful sweep.
+  if(age===null){incomplete=true;invalidBirthDates++;continue;}
+  if(age<18)continue;
   let reservationsDrained=false;
   // All affected reservations must be reconciled BEFORE removing the Family
   // from the active index, or a 2,000-booking budget exhaustion would cause
@@ -157,14 +159,18 @@ async function sweepFamilyAgeOut({now=Date.now()}={}){
    const latest=await tx.get(d.ref),link=latest.exists?latest.data():null;
    // A guardian may revoke consent during maintenance. Never overwrite it
    // with an administrative aged_out state after our earlier query.
-   if(!link||link.status!=='active'||ageOn(link.teenDob,now)<18)return false;
+   if(!link||link.status!=='active')return false;
+   const currentAge=ageOn(link.teenDob,now);
+   if(currentAge===null)return 'invalid';
+   if(currentAge<18)return false;
    tx.update(d.ref,{status:'aged_out',agedOutAt:now,updatedAt:now});
    return true;
   });
-  if(updated)agedOut++;
+  if(updated==='invalid'){incomplete=true;invalidBirthDates++;}
+  else if(updated)agedOut++;
  }
- return {ok:!incomplete,agedOut,cancelledScheduledTravels,
-  ...(incomplete?{reason:'Age-out reconciliation is not complete; remaining Families will be checked on the next bounded pass.'}:{})};
+ return {ok:!incomplete,agedOut,cancelledScheduledTravels,invalidBirthDates,
+  ...(incomplete?{reason:invalidBirthDates?'Invalid historical Family birth dates require Operations reconciliation; no invalid records were automatically aged out.':'Age-out reconciliation is not complete; remaining Families will be checked on the next bounded pass.'}:{})};
 }
 function operatorTeenView(p={}){return p.teen===true?{travelerName:clean(p.travelerName),bookedForAnother:p.bookedForAnother===true,teen:true,guardianName:clean(p.guardianName),pinRequired:true}:{travelerName:clean(p.travelerName||'Traveler'),bookedForAnother:p.bookedForAnother===true,teen:false};}
 module.exports={COLLECTION,MIN_AGE,MAX_AGE,ageOn,createFamilyInvite,acceptFamilyInvite,revokeFamilyLink,listFamilyLinks,activeFamilyLink,normalizeTeenParty,listGuardianActiveTravels,sweepFamilyAgeOut,operatorTeenView};
