@@ -25,10 +25,10 @@ async function closeOperationalAccount({ db, uid, now = Date.now() }) {
   );
   if (active.length) return { ok: false, code: 'active_travel' };
 
-  const scheduled = await recordsFor(db, 'scheduled_rides', 'travelerUid', uid);
+  const beforeFence = await recordsFor(db, 'scheduled_rides', 'travelerUid', uid);
   // A dispatching reservation can already have started an off-session Stripe charge. Do not
   // erase the only recovery pointer and then delete the owner's login.
-  if(scheduled.some((d)=>!['reserved','cancelled','payment_failed','no_operator'].includes(String(d.data()?.status||''))))
+  if(beforeFence.some((d)=>!['reserved','cancelled','payment_failed','no_operator'].includes(String(d.data()?.status||''))))
     return {ok:false,code:'active_travel'};
   // Both paid-booking and scheduled-booking transactions read this server-only document.
   // A profile can be deleted by its owner; it must NOT be the authority for a closing fence.
@@ -45,11 +45,15 @@ async function closeOperationalAccount({ db, uid, now = Date.now() }) {
     return true;
   });
   if(!fenced)return {ok:false,code:'active_travel'};
-  const afterFence=await Promise.all([
+  const [afterTraveler, afterOperator, scheduled]=await Promise.all([
     recordsFor(db,'rides','travelerUid',uid),recordsFor(db,'rides','operatorId',uid),
+    recordsFor(db,'scheduled_rides','travelerUid',uid),
   ]);
-  if(afterFence.flat().some((d)=>ACTIVE_STATUSES.has(String(d.data()?.status||''))))
+  if([...afterTraveler,...afterOperator].some((d)=>ACTIVE_STATUSES.has(String(d.data()?.status||''))) ||
+    scheduled.some((d)=>!['reserved','cancelled','payment_failed','no_operator'].includes(String(d.data()?.status||''))))
     return {ok:false,code:'active_travel'};
+  // A reservation committed before the fence but after the first query must also be
+  // cancelled. The booking transaction prevents new reservations after the fence.
   let cancelledScheduled=0;
   // Serialize cancellation with the scheduler's reserved→dispatching claim. Even if the
   // reservation advanced after the scan above, the transaction refuses to delete it.
