@@ -33,6 +33,7 @@ async function finalizeAccountDeletion({ db, auth, uid, now = Date.now() }) {
   // profile was deleted when only the identity was deleted.
   try {
     await db.collection('users').doc(uid).delete();
+    await db.collection('waitlist').doc(uid).delete();
     // Clear optional, linkable quote research before dropping the durable
     // account-closure fence. Page overflow is resumed by the existing worker.
     const research=await erasePriceViews({db,uid});
@@ -81,6 +82,7 @@ async function sweepAccountDeletion({ db, auth, now = Date.now() }) {
     }
     try {
       await db.collection('users').doc(snap.id).delete();
+      await db.collection('waitlist').doc(snap.id).delete();
       const research=await erasePriceViews({db,uid:snap.id});
       const blocks=await purgeMessageBlocks({db,uid:snap.id});
       if(!research.complete||!blocks.complete){
