@@ -12,7 +12,7 @@ const baseFirst={
  familyLinkId:'family1',travelerName:'Teen Traveler'}
 };
 function mockDb(first=baseFirst){
- const data=new Map([['rides/'+FIRST_ID,structuredClone(first)]]);
+ const data=new Map([['rides/'+FIRST_ID,structuredClone(first)],['users/guardian',{name:'Guardian'}],['users/teen',{name:'Teen'}],['family_links/family1',{status:'revoked',guardianUid:'guardian',teenUid:'teen',teenDob:'2011-03-01'}]]);
  let chain=Promise.resolve();
  const ref=(collection,id)=>({id,path:collection+'/'+id});
  const db={
@@ -73,6 +73,10 @@ const proposed=(j,n)=>({tripNo:'AR-SMART-SECOND-'+n,travelCostCents:900,costCent
  assert.equal(db.data.get('rides/'+FIRST_ID).smartContinuationRideId,accepted.rideId);
  assert.equal([...db.data.keys()].filter(x=>x.startsWith('rides/')).length,2,
   'only one additional billable booking exists');
+ assert.equal(db.data.get('rides/'+accepted.rideId).party.continuedFromJourneyNo,FIRST_NO);
+ const removed=mockDb();removed.data.set('family_links/family1',{...removed.data.get('family_links/family1'),accountClosedAt:NOW});
+ const refused=await prepareBooking({db:removed,uid:'guardian',key:key(100),fingerprint:'closed',record:proposed(journey,100),now:NOW});
+ assert.equal(refused.body.code,'family_authorization_revoked');
  const retry=await prepareBooking({db,uid:'guardian',key:key(acceptedIndex),
   fingerprint:'route-'+acceptedIndex,record:proposed(journey,acceptedIndex),now:NOW});
  assert.equal(retry.status,200);
@@ -93,7 +97,7 @@ const proposed=(j,n)=>({tripNo:'AR-SMART-SECOND-'+n,travelCostCents:900,costCent
   const denied=await prepareBooking({db:altered,uid:'guardian',key:key(99),
    fingerprint:condition,record:proposed(journey,99),now:NOW});
   assert.equal(denied.status,409,condition);
-  assert.equal(altered.data.size,1,condition+' must not stage a second Travel');
+  assert.equal([...altered.data.keys()].filter(x=>x.startsWith('rides/')).length,1,condition+' must not stage a second Travel');
  }
  assert.equal(await journeyFor({db:mockDb(),uid:'other',journeyNo:FIRST_NO,now:NOW}),null);
  assert.equal(bookingId('guardian',key(0)).length,40);

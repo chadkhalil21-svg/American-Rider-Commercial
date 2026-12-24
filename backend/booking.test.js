@@ -132,13 +132,31 @@ async function main() {
   assert.equal(db.data.get('operators/operator-1').currentRideId, null);
   assert.equal(db.data.get('operators/operator-2').currentRideId, id);
   assert.deepEqual(db.data.get(`rides/${id}`).declinedBy, [operator.id]);
+  db.data.set('family_links/family-1',{status:'active',guardianUid:'guardian',teenUid:'teen',
+    teenDob:new Date(now-15*365*86400000).toISOString().slice(0,10)});
+  db.data.set('users/guardian',{name:'Guardian'});db.data.set('users/teen',{name:'Teen'});
+  const familyParty={teen:true,familyLinkId:'family-1',guardianUid:'guardian',teenUid:'teen'};
+  for(const [booker,other] of [['guardian','teen'],['teen','guardian']]){
+    db.data.set('account_closures/'+other,{closingAt:now});
+    const result=await prepareBooking({db,uid:booker,key:'family-closed-'+other+'-00001',fingerprint:'route',record:{...quote,party:familyParty},now});
+    assert.equal(result.body.code,'account_closing');
+    db.data.delete('account_closures/'+other);
+  }
+  db.data.delete('users/teen');
+  const oldDeleted=await prepareBooking({db,uid:'guardian',key:'family-legacy-deleted-0001',fingerprint:'route',record:{...quote,party:familyParty},now});
+  assert.equal(oldDeleted.body.code,'family_account_unavailable','stale Family link cannot book a missing profile');
+  db.data.set('users/teen',{name:'Teen'});
+  db.data.set('family_links/family-1',{...db.data.get('family_links/family-1'),status:'revoked',accountClosedAt:now});
+  const closed=await prepareBooking({db,uid:'guardian',key:'family-link-closed-00001',fingerprint:'route',record:{...quote,party:{...familyParty,continuedFromJourneyNo:'prior'}},now});
+  assert.equal(closed.body.code,'family_authorization_revoked','closed identity cannot be used in a continuation');
+  db.data.set('family_links/family-1',{status:'active',guardianUid:'guardian',teenUid:'teen',
+    teenDob:new Date(now-15*365*86400000).toISOString().slice(0,10)});
   const teen = await prepareBooking({ db, uid: 'guardian', key:'teen-booking-uuid-0001',
     fingerprint:'teen-route', record:{...quote,party:{teen:true,familyLinkId:'family-1',guardianUid:'guardian',teenUid:'teen'}}, now });
   const teenId=teen.body.rideId;
   db.data.set(`rides/${teenId}`,{...db.data.get(`rides/${teenId}`),paymentIntentId:`pi_${teenId}`,
     teenPickup:{required:true,hash:'a'.repeat(64)}});
-  db.data.set('family_links/family-1',{status:'active',guardianUid:'guardian',teenUid:'teen',
-    teenDob:new Date(now-15*365*86400000).toISOString().slice(0,10)});
+
   const pendingTeen=await assignPaidTravel({db,uid:'guardian',rideId:teenId,
     payment:provider(teenId,'guardian'),candidate:null,now});
   assert.equal(pendingTeen.status,200);

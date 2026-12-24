@@ -21,7 +21,7 @@
 // So the two resolvers share their shape and nothing else. A single prompt trying to serve
 // both would have to hold two opposite ideas of who is owed what, which is how a model ends
 // up refunding the wrong party.
-const { mustReachHuman, LANGUAGES, langOf } = require('./support');
+const { thirdPartySupportConsentAvailable, mustReachHuman, LANGUAGES, langOf } = require('./support');
 
 const MODEL = 'claude-sonnet-5';
 
@@ -115,6 +115,10 @@ async function resolveOperatorIssue({ description, travel, language }) {
   // writing "he pushed me" does.
   if (mustReachHuman(text)) {
     return forcedEscalation("Matched an always-human category in the operator's own words.");
+  }
+
+  if (!thirdPartySupportConsentAvailable()) {
+    return forcedEscalation('Third-party AI support requires explicit informed permission.');
   }
 
   let out;

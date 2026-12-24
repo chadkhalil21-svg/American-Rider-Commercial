@@ -134,7 +134,8 @@ const { bookingId, prepareBooking, paymentMatches, assignPaidTravel } = require(
 const { progressTravel, withdrawAcceptedTravel } = require('./travelprogress');
 const { payForTravel, cancelTravel: cancelTravelFor, settleTravel: settleTravelFor } = require('./travelmoney');
 const { authorizeVoiceTravel, lostItemTravel, authorizeAnnouncement, claimAnnouncement } = require('./trustboundaries');
-const { authorizeTravelMessage } = require('./travel-message-policy');
+const { persistModeratedMessage, reportTravelMessage } = require('./travel-message-safety');
+const {recordWaitlistInterest}=require('./account-data-write');
 const { TERMS_HTML, PRIVACY_HTML, ABOUT_HTML, ACCOUNT_DELETION_HTML, legalPage, LEGAL_LANGUAGES } = require('./legal');
 const {
   HOME_HTML, OPERATE_HTML, SUPPORT_HTML, TRAVEL_HTML, SAFETY_HTML, SMART_HTML, RECRUITMENT_HTML,
@@ -2355,7 +2356,7 @@ app.post('/pricing/research/view',requireAuth,LIMITS.priceView,async(req,res)=>{
       token:req.body?.researchQuoteToken,
       consentToResearch:req.body?.consentToResearch===true,
       consentVersion:req.body?.consentVersion});
-    if(!out.ok)return res.status(['invalid_view','research_consent_required','account_closing','quote_view_conflict'].includes(out.code)?400:503).json({code:out.code});
+    if(!out.ok)return res.status(['invalid_view','research_consent_required','account_closing','account_unavailable','quote_view_conflict'].includes(out.code)?400:503).json({code:out.code});
     return res.status(out.duplicate?200:202).json({ok:true,duplicate:out.duplicate});
   }catch{return res.status(503).json({code:'research_unavailable'});}
 });
@@ -3281,7 +3282,7 @@ app.get('/operator/market', requireAuth, async (req, res) => {
 });
 
 // Lightweight interest from anywhere. Nothing costly starts; one record per account.
-app.post('/waitlist', requireAuth, LIMITS.waitlist, async (req, res) => {
+app.post('/waitlist', requireAuth, LIMITS.waitlist, requireFreshAuth, async (req, res) => {
   const db = adminDb();
   if (!db) return res.status(503).json({ error: adminStatus().reason, code: 'no_admin_db' });
   const b = req.body || {};
@@ -3294,7 +3295,8 @@ app.post('/waitlist', requireAuth, LIMITS.waitlist, async (req, res) => {
   // device coordinates are neither persisted nor sent to a geocoding vendor on this path.
   const coarseArea=!m?coarseAreaFor(point):null;
   try {
-    await db.collection('waitlist').doc(String(req.uid)).set({ role, marketId: m?.id || null, coarseArea, at: Date.now() }, { merge: true });
+    const out=await recordWaitlistInterest({db,uid:req.uid,role,marketId:m?.id||null,coarseArea});
+    if(!out.ok)return res.status(409).json({error:'Account unavailable or closing',code:out.code});
     res.json({ ok: true, market: marketBody(m) });
   } catch (e) {
     res.status(502).json({ error: e.message });
@@ -4559,7 +4561,7 @@ app.post('/travel/schedule', requireAuth, LIMITS.dispatch, requireFreshAuth, req
   if (atMs <= Date.now()) {
     return res.status(400).json({ error: 'Scheduled Travel must be set for a future time.', code: 'scheduled_time_required' });
   }
-  const partyResult = await normalizeParty(b, { uid: req.uid, name: req.name || b.bookerName || b.travelerName || '' });
+  const partyResult = await normalizeParty({...b,journeyNo:null}, { uid: req.uid, name: req.name || b.bookerName || b.travelerName || '' });
   if (!partyResult.ok) return res.status(400).json({ error: partyResult.error, code: partyResult.code });
   const party = partyResult.party;
   const clientAmount = Number(b.costCents);
@@ -4645,9 +4647,12 @@ app.post('/travel/schedule', requireAuth, LIMITS.dispatch, requireFreshAuth, req
       const previous=await tx.get(ref);
       if(account.exists&&account.data()?.closingAt)return false;
       if(previous.exists) return previous.data();
+      const familyDenial=await family.familyBookingDenial(tx,db,req.uid,record.party,Date.now());
+      if(familyDenial)return {familyDenial};
       tx.create(ref,record);return true;
     });
     if(!created)return res.status(409).json({code:'account_closing',error:'Account closure is in progress.'});
+    if(created.familyDenial)return res.status(409).json({code:created.familyDenial,error:'Family authorization or account is unavailable.'});
     if(created!==true&&(created.travelerUid!==req.uid || created.requestFingerprint!==identity.fingerprint ||
         created.consentCents!==clientAmount || created.status==='cancelled')) return res.status(409).json({code:'reservation_conflict'});
     res.json({ id: ref.id, ...(created===true?record:created) });
@@ -4805,16 +4810,15 @@ app.post('/travel/adult-pickup/verify', requireAuth, requireFreshAuth, LIMITS.do
 // One server-stamped three-party thread. The client supplies words and the Travel id; the
 // server derives every participant id from the Travel so nobody can forge a correspondent.
 app.post('/travel/message', requireAuth, LIMITS.message, async (req,res)=>{
- const db=adminDb();if(!db)return res.status(503).json({error:adminStatus().reason});const rideId=String(req.body?.rideId||''),text=String(req.body?.text||'').trim().slice(0,2000);
- if(!rideId||!text)return res.status(400).json({error:'Travel and message text are required'});const snap=await db.collection('rides').doc(rideId).get();if(!snap.exists)return res.status(404).json({error:'No such Travel'});const r=snap.data()||{},uid=String(req.uid);
- // Server-stamped identities, acceptance and the reported item, never the client's claim.
- let permission;
- try { permission=await authorizeTravelMessage({db,ride:r,uid,lostItemId:req.body?.lostItemId||null}); }
- catch { return res.status(503).json({error:'Conversation authorization could not be verified'}); }
- if(!permission.ok) return res.status(permission.status).json({error:'This Travel conversation is unavailable',code:permission.code});
- await db.collection('messages').add({rideId,tripNo:r.tripNo||rideId,from:permission.from,travelerUid:r.travelerUid||null,operatorId:r.operatorId||null,guardianUid:r.party?.teen?r.party.guardianUid||null:null,lostItemId:permission.lostItemId,text,createdAt:Date.now()});
- // Stamp only the first actual Operator Travel message after verified pickup,
- // only for no-show evidence. Ordinary conversation adds no reads/writes.
+ const db=adminDb();if(!db)return res.status(503).json({error:adminStatus().reason});
+ const rideId=String(req.body?.rideId||''),text=String(req.body?.text||'').trim().slice(0,2000),uid=String(req.uid);
+ let result;
+ try{result=await persistModeratedMessage({db,rideId,sender:uid,text,lostItemId:req.body?.lostItemId||null});}
+ catch{return res.status(503).json({error:'Conversation could not be verified'});}
+ if(!result.ok)return res.status(result.status).json({error:'This Travel message was not sent',code:result.code});
+ const {ride:r,permission}=result;
+ // Preserve the existing no-show evidence rule; a rejected or filtered message
+ // never stamps contact. A delivered message does not itself confirm a pickup.
  if(permission.from==='operator'&&r.status==='arrived'&&!r.pickupContactAt){
    try{
      const ref=db.collection('rides').doc(rideId);
@@ -4826,6 +4830,14 @@ app.post('/travel/message', requireAuth, LIMITS.message, async (req,res)=>{
    }catch{/* Message stays delivered, but no unverified contact earns a fee. */}
  }
  return res.json({ok:true});
+});
+app.post('/travel/message/report', requireAuth, LIMITS.support, async(req,res)=>{
+ const db=adminDb();if(!db)return res.status(503).json({ok:false,code:'database_unavailable'});
+ try{
+  const result=await reportTravelMessage({db,reporter:String(req.uid),email:req.email,
+   messageId:req.body?.messageId,block:req.body?.block===true||req.body?.blockOnly===true,blockOnly:req.body?.blockOnly===true,fileTicket});
+  return res.status(result.status).json(result);
+ }catch{return res.status(503).json({ok:false,code:'report_unavailable'});}
 });
 
 // POST /travel/accept { rideId } — the operator accepts the travel offered to them.
