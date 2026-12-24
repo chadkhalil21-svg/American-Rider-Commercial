@@ -60,8 +60,9 @@ function fixture(){
  const pending=await finalizeAccountDeletion({db:orphan.db,auth:orphan.auth,uid:'u',now:4000});
  assert.equal(pending.profileCleanupPending,true);assert.equal(orphan.rows.has('users/u'),true);
  assert.equal(orphan.rows.get('account_closures/u').state,'auth_deleted');
+ orphan.rows.set('waitlist/u',{area:'late-write-before-patch'});
  const swept=await sweepAccountDeletion({db:orphan.db,auth:orphan.auth,now:64001});
- assert.equal(swept.cleaned,1);assert.equal(orphan.rows.has('users/u'),false);assert.equal(orphan.rows.has('account_closures/u'),false);
+ assert.equal(swept.cleaned,1);assert.equal(orphan.rows.has('waitlist/u'),false,'retry also removes any historical waitlist write');assert.equal(orphan.rows.has('users/u'),false);assert.equal(orphan.rows.has('account_closures/u'),false);
  const research=fixture();
  for(let i=0;i<ERASE_PAGE+4;i++)research.rows.set('pricing_quote_views/sample'+i,{
    ownerKey:ownerKey('u'),marketId:'fl-miami-dade',totalCents:1450});

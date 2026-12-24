@@ -3,6 +3,7 @@
 const C='pricing_quote_views',SAMPLE=120,MAX_AGE=1800000;
 const {verify,enabled}=require('./quote-view-contract');
 const {createHash}=require('node:crypto');
+const {optionalAccountDataDenial}=require('./account-data-write');
 const ERASE_PAGE=25;
 // The Firebase UID is never persisted in research, yet withdrawals remain queryable.
 // This stable per-feature pseudonym MUST be treated as personal, linkable information.
@@ -20,8 +21,8 @@ async function record({db,uid,token,consentToResearch=false,consentVersion=null,
  // no research record can be added after closure has begun.
  try{
   return await db.runTransaction(async(tx)=>{
-   const closure=await tx.get(db.collection('account_closures').doc(String(uid)));
-   if(closure.exists&&closure.data()?.closingAt)return {ok:false,code:'account_closing'};
+   const denial=await optionalAccountDataDenial(tx,db,uid);
+   if(denial)return {ok:false,code:denial};
    tx.create(ref,data);
    return {ok:true,duplicate:false};
   });

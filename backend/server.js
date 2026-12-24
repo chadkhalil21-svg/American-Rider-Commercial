@@ -135,6 +135,7 @@ const { progressTravel, withdrawAcceptedTravel } = require('./travelprogress');
 const { payForTravel, cancelTravel: cancelTravelFor, settleTravel: settleTravelFor } = require('./travelmoney');
 const { authorizeVoiceTravel, lostItemTravel, authorizeAnnouncement, claimAnnouncement } = require('./trustboundaries');
 const { persistModeratedMessage, reportTravelMessage } = require('./travel-message-safety');
+const {recordWaitlistInterest}=require('./account-data-write');
 const { TERMS_HTML, PRIVACY_HTML, ABOUT_HTML, ACCOUNT_DELETION_HTML, legalPage, LEGAL_LANGUAGES } = require('./legal');
 const {
   HOME_HTML, OPERATE_HTML, SUPPORT_HTML, TRAVEL_HTML, SAFETY_HTML, SMART_HTML, RECRUITMENT_HTML,
@@ -2357,7 +2358,7 @@ app.post('/pricing/research/view',requireAuth,LIMITS.priceView,async(req,res)=>{
       token:req.body?.researchQuoteToken,
       consentToResearch:req.body?.consentToResearch===true,
       consentVersion:req.body?.consentVersion});
-    if(!out.ok)return res.status(['invalid_view','research_consent_required','account_closing','quote_view_conflict'].includes(out.code)?400:503).json({code:out.code});
+    if(!out.ok)return res.status(['invalid_view','research_consent_required','account_closing','account_unavailable','quote_view_conflict'].includes(out.code)?400:503).json({code:out.code});
     return res.status(out.duplicate?200:202).json({ok:true,duplicate:out.duplicate});
   }catch{return res.status(503).json({code:'research_unavailable'});}
 });
@@ -3286,7 +3287,7 @@ app.get('/operator/market', requireAuth, async (req, res) => {
 });
 
 // Lightweight interest from anywhere. Nothing costly starts; one record per account.
-app.post('/waitlist', requireAuth, LIMITS.waitlist, async (req, res) => {
+app.post('/waitlist', requireAuth, LIMITS.waitlist, requireFreshAuth, async (req, res) => {
   const db = adminDb();
   if (!db) return res.status(503).json({ error: adminStatus().reason, code: 'no_admin_db' });
   const b = req.body || {};
@@ -3299,7 +3300,8 @@ app.post('/waitlist', requireAuth, LIMITS.waitlist, async (req, res) => {
   // device coordinates are neither persisted nor sent to a geocoding vendor on this path.
   const coarseArea=!m?coarseAreaFor(point):null;
   try {
-    await db.collection('waitlist').doc(String(req.uid)).set({ role, marketId: m?.id || null, coarseArea, at: Date.now() }, { merge: true });
+    const out=await recordWaitlistInterest({db,uid:req.uid,role,marketId:m?.id||null,coarseArea});
+    if(!out.ok)return res.status(409).json({error:'Account unavailable or closing',code:out.code});
     res.json({ ok: true, market: marketBody(m) });
   } catch (e) {
     res.status(502).json({ error: e.message });

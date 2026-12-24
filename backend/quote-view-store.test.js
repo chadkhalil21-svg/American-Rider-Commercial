@@ -9,10 +9,11 @@ const fingerprint=routeTag({uid,env,pickup:{lat:25.7,lng:-80.2},dest:{lat:25.8,l
 const token=issue({uid,now,env,id:'a'.repeat(32),marketId:'fl-miami-dade',
  distanceBand:'3-7',totalCents:1450,routeFingerprint:fingerprint});
 (async()=>{
- const items=new Map();let creates=0,reads=0;
+ const items=new Map();let creates=0,reads=0,closing=false,profile=true;
  const db={
   collection:n=>{
-   if(n==='account_closures')return {doc:()=>({get:async()=>({exists:false})})};
+   if(n==='account_closures')return {doc:()=>({get:async()=>({exists:closing,data:()=>({closingAt:1})})})};
+   if(n==='users')return {doc:()=>({get:async()=>({exists:profile})})};
    assert.equal(n,C);
    return {doc:id=>({
      get:async()=>({exists:items.has(id),data:()=>items.get(id)}),
@@ -42,6 +43,9 @@ const token=issue({uid,now,env,id:'a'.repeat(32),marketId:'fl-miami-dade',
  assert.equal((await record({db,token,uid,now,env,...approval})).ok,true);
  assert.equal((await record({db,token,uid,now,env,...approval})).duplicate,true);
  assert.equal(creates,1);
+ closing=true;assert.equal((await record({db,token,uid,now,env,...approval})).code,'account_closing');closing=false;
+ profile=false;assert.equal((await record({db,token,uid,now,env,...approval})).code,'account_unavailable');profile=true;
+ assert.equal(creates,1,'closing/deleted account cannot create research records');
  assert.equal(items.get('a'.repeat(32)).consentVersion,'quote-study-v1');
  assert.equal((await record({db,token,uid:'attacker',now,env,...approval})).ok,false);
  const view=verify(token,{uid,now,env}),ride='b'.repeat(40);
