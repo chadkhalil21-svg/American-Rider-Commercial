@@ -1,0 +1,95 @@
+name: Guarded App Review correction rollout (pinned serving source)
+on:
+  pull_request:
+    branches: [release/current]
+    paths:
+      - '.github/workflows/one-shot-app-review-20261224.yml'
+      - 'infra/cloud-run/one-shot-app-review-20261224.py'
+  push:
+    branches: [release/current]
+    paths:
+      - '.github/workflows/one-shot-app-review-20261224.yml'
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  id-token: write
+concurrency:
+  group: american-rider-paid-cloudrun-source
+  cancel-in-progress: false
+env:
+  LIVE_BASE: 1f5a5e58b8c48ae8d804f910834758bdc9246f64
+  HOTFIX_COMMIT: f22bc2a058f2ce30089dd010f0e16a4a22a1c3e7
+  MAINTENANCE_MERGE: 3cea99780cf8eaf2ada20f7d5bf9f929a7e0ab35
+jobs:
+  certify-pinned-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact isolated diff and existing rollout controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile infra/cloud-run/one-shot-app-review-20261224.py infra/cloud-run/deploy-existing-paid-source.py
+          git cat-file -e "$HOTFIX_COMMIT^{commit}"
+          git merge-base --is-ancestor "$LIVE_BASE" "$HOTFIX_COMMIT"
+          test "$(git rev-parse "$HOTFIX_COMMIT^{tree}")" = "$(git rev-parse "$MAINTENANCE_MERGE^{tree}")"
+          changed="$(git diff --name-only "$LIVE_BASE" "$HOTFIX_COMMIT" | LC_ALL=C sort)"
+          allowed="$(printf '%s\n' backend/account-data-write.js backend/account-data-write.test.js backend/accountclosure.js backend/accountclosure.test.js backend/accountdeletion.js backend/accountdeletion.test.js backend/booking.js backend/booking.test.js backend/family-age-sweep.test.js backend/family-calendar-validation.test.js backend/family.js backend/operatorsupport.js backend/package-lock.json backend/package.json backend/quote-view-store.js backend/quote-view-store.test.js backend/rules.test.js backend/scheduledparty.test.js backend/server.js backend/smart-continuation-once.test.js backend/support-privacy-consent.test.js backend/support.js backend/travel-message-policy.js backend/travel-message-policy.test.js backend/travel-message-safety.js backend/travel-message-safety.test.js | LC_ALL=C sort)"
+          test "$changed" = "$allowed"
+          git worktree add --detach /tmp/ar-privacy-certified "$HOTFIX_COMMIT"
+          node --test /tmp/ar-privacy-certified/backend/account-data-write.test.js /tmp/ar-privacy-certified/backend/quote-view-store.test.js /tmp/ar-privacy-certified/backend/accountdeletion.test.js /tmp/ar-privacy-certified/backend/travel-message-safety.test.js /tmp/ar-privacy-certified/backend/support-privacy-consent.test.js
+          echo 'PASS pinned backend-only App Review corrections; no native or payment-feature changes.'
+      - name: Reuse independently executed exact-head CI evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for id in 51598928142 51598928138; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$HOTFIX_COMMIT" '.head_sha==$sha and .conclusion=="success"' >/dev/null
+          done
+  protected-code-only-rollout:
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/release/current' }}
+    needs: certify-pinned-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    environment: american-rider-commercial-live
+    env:
+      FOUNDER_CONFIRM: DEPLOY_EXISTING_PAID_CODE_ONLY
+      FOUNDER_GOOGLE_OPS_CONFIRM: NO
+    steps:
+      - name: Confirm founder-authorized exact source merge before Google authentication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Founder authorized completion; preserve protected environment and all technical gates.
+          gh api "repos/$GITHUB_REPOSITORY/pulls/480" | jq -e --arg sha "$HOTFIX_COMMIT" --arg merge "$MAINTENANCE_MERGE" '.merged==true and .head.sha==$sha and .merge_commit_sha==$merge' >/dev/null
+          for id in 51598928142 51598928138; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$HOTFIX_COMMIT" '.head_sha==$sha and .conclusion=="success"' >/dev/null
+          done
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preserve existing zero-traffic rollback controller
+        run: |
+          cp infra/cloud-run/deploy-existing-paid-source.py /tmp/ar-build60-controlled-deploy.py
+          cp infra/cloud-run/one-shot-app-review-20261224.py /tmp/ar-build60-pinned-rollout.py
+      - uses: actions/checkout@v4
+        with:
+          ref: f22bc2a058f2ce30089dd010f0e16a4a22a1c3e7
+          persist-credentials: false
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/623854974930/locations/global/workloadIdentityPools/github-production/providers/github
+          service_account: ar-production-deployer@american-rider-35688.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Stage exact code, preserve live settings, promote and rollback on failure
+        env:
+          CLOUDSDK_CORE_PROJECT: american-rider-35688
+        run: GITHUB_SHA="$HOTFIX_COMMIT" python3 /tmp/ar-build60-pinned-rollout.py
