@@ -1,7 +1,7 @@
 'use strict';
 // A sender must be the CURRENT Traveler, accepted Operator or authorized Teen guardian.
 // No client-supplied participant identities or fake lost-item IDs confer permission.
-async function authorizeTravelMessage({ db, ride, uid, lostItemId = null }) {
+async function authorizeTravelMessage({ db, ride, uid, lostItemId = null, readDoc = ref=>ref.get() }) {
   const status = String(ride?.status || '');
   const who = String(uid || '');
   const side = who && who === String(ride?.travelerUid || '') ? 'traveler'
@@ -20,7 +20,7 @@ async function authorizeTravelMessage({ db, ride, uid, lostItemId = null }) {
     return { ok: false, status: 409, code: 'thread_closed' };
   }
   const id = String(lostItemId).slice(0, 150);
-  const snap = await db.collection('lost_items').doc(id).get();
+  const snap = await readDoc(db.collection('lost_items').doc(id));
   if (!snap.exists) return { ok: false, status: 409, code: 'unverified_lost_item' };
   const item = snap.data() || {};
   const candidateTrips = Array.isArray(item.candidateTripNos) ? item.candidateTripNos : [];

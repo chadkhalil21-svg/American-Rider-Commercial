@@ -3,6 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {finalizeAccountDeletion,sweepAccountDeletion}=require('./accountdeletion');
 const {ownerKey,ERASE_PAGE}=require('./quote-view-store');
+const {BLOCK_ERASE_PAGE}=require('./travel-message-safety');
 
 function fixture(){
  const rows=new Map([['users/u',{name:'Example',email:'example.invalid'}],['waitlist/u',{area:'25:-80'}]]);
@@ -16,7 +17,7 @@ function fixture(){
  const db={collection(name){return {doc(id){return ref(name,id);},where(field,op,value){
    return {orderBy(){return this;},limit(n){this.limitCount=n;return this;},
     async get(){const docs=[...rows].filter(([path,data])=>path.startsWith(name+'/')&&
-      (op==='=='?data[field]===value:op==='<='&&Number(data[field])<=value))
+      (op==='=='?data[field]===value:op==='array-contains'?Array.isArray(data[field])&&data[field].includes(value):op==='<='&&Number(data[field])<=value))
       .slice(0,this.limitCount||100).map(([path])=>({id:path.slice(name.length+1),ref:ref(name,path.slice(name.length+1)),data:()=>rows.get(path)}));
       return {docs,size:docs.length};},};},};},
   async runTransaction(fn){const writes=[];const out=await fn({get:(r)=>r.get(),
@@ -59,8 +60,9 @@ function fixture(){
  const pending=await finalizeAccountDeletion({db:orphan.db,auth:orphan.auth,uid:'u',now:4000});
  assert.equal(pending.profileCleanupPending,true);assert.equal(orphan.rows.has('users/u'),true);
  assert.equal(orphan.rows.get('account_closures/u').state,'auth_deleted');
+ orphan.rows.set('waitlist/u',{area:'late-write-before-patch'});
  const swept=await sweepAccountDeletion({db:orphan.db,auth:orphan.auth,now:64001});
- assert.equal(swept.cleaned,1);assert.equal(orphan.rows.has('users/u'),false);assert.equal(orphan.rows.has('account_closures/u'),false);
+ assert.equal(swept.cleaned,1);assert.equal(orphan.rows.has('waitlist/u'),false,'retry also removes any historical waitlist write');assert.equal(orphan.rows.has('users/u'),false);assert.equal(orphan.rows.has('account_closures/u'),false);
  const research=fixture();
  for(let i=0;i<ERASE_PAGE+4;i++)research.rows.set('pricing_quote_views/sample'+i,{
    ownerKey:ownerKey('u'),marketId:'fl-miami-dade',totalCents:1450});
@@ -76,6 +78,13 @@ function fixture(){
  assert.deepEqual([...research.rows.keys()].filter(k=>k.startsWith('pricing_quote_views/')),
    ['pricing_quote_views/other-account'],'other contributor remains private');
 
+ const prefs=fixture();
+ for(let i=0;i<BLOCK_ERASE_PAGE+2;i++)prefs.rows.set('travel_message_blocks/block'+i,{participants:['u','other'+i]});
+ prefs.rows.set('travel_message_blocks/unrelated',{participants:['a','b']});
+ const blockCleanup=await finalizeAccountDeletion({db:prefs.db,auth:prefs.auth,uid:'u',now:9000});
+ assert.equal(blockCleanup.profileCleanupPending,true,'deletion fence retained while block preferences remain');
+ assert.equal((await sweepAccountDeletion({db:prefs.db,auth:prefs.auth,now:69001})).cleaned,1);
+ assert.deepEqual([...prefs.rows.keys()].filter(k=>k.startsWith('travel_message_blocks/')),['travel_message_blocks/unrelated']);
  const live=fixture();live.rows.set('rides/r1',{travelerUid:'u',status:'awaiting_payment'});
  const refused=await finalizeAccountDeletion({db:live.db,auth:live.auth,uid:'u',now:5000});
  assert.equal(refused.code,'active_travel');assert.equal(live.deletes,0);assert.equal(live.rows.has('users/u'),true);

@@ -97,7 +97,20 @@ check('R2 uploads accept only supported image media types', /allowedType/.test(r
 // ——— messages are bounded ————————————————————————————————————————————————————————
 const msgs = (rules.match(/match \/messages\/\{messageId\} \{[\s\S]*?\n {4}\}/) || [''])[0];
 check('messages: phones cannot create conversation records directly', /allow create: if false;/.test(msgs));
-check('messages: server verifies participant and real Travel', serverSource.includes('authorizeTravelMessage({db,ride:r,uid'));
+const safetySource = fs.readFileSync(path.join(ROOT, 'backend', 'travel-message-safety.js'), 'utf8');
+const policySource = fs.readFileSync(path.join(ROOT, 'backend', 'travel-message-policy.js'), 'utf8');
+const sendRoute = (serverSource.match(/app\.post\('\/travel\/message',[\s\S]*?\n\}\);/) || [''])[0];
+check('messages: server verifies participant and real Travel',
+  /requireAuth/.test(sendRoute)
+  && sendRoute.includes('persistModeratedMessage({db,rideId,sender:uid,text')
+  && safetySource.includes("db.collection('rides').doc(rideId)")
+  && safetySource.includes('db.runTransaction(async tx=>')
+  && safetySource.includes('await tx.get(rideRef)')
+  && safetySource.includes("if(!snap.exists)return deny(404,'no_travel')")
+  && safetySource.includes('authorizeTravelMessage({db,ride,uid:sender,lostItemId,readDoc:ref=>tx.get(ref)})')
+  && safetySource.includes('if(!permission.ok)return permission')
+  && safetySource.indexOf('if(!permission.ok)return permission') < safetySource.indexOf('tx.create(messageRef')
+  && policySource.includes("code: 'not_a_participant'"));
 check('messages: server enforces the message length', /text=String\(req\.body\?\.text\|\|''\)\.trim\(\)\.slice\(0,2000\)/.test(serverSource));
 const writer = fs.readFileSync(path.join(ROOT, 'src', 'backend', 'messages.ts'), 'utf8');
 check('messages: client sends content to authenticated server endpoint instead of writing participant authority',
