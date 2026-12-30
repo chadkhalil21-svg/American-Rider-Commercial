@@ -1,0 +1,160 @@
+name: One-time Android AAB from exact serving production source (no submit)
+on:
+  push:
+    branches: [ops/android-pinned-serving-aab-20261229]
+    paths:
+      - '.github/workflows/one-shot-certified-android-serving-20261229.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: american-rider-android-certified-20261229
+  cancel-in-progress: false
+jobs:
+  certify-build-verify:
+    if: github.ref == 'refs/heads/ops/android-pinned-serving-aab-20261229'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RELEASE_SHA: af0133a2aed4348680b16461cc32c6b124cae5e5
+      CERTIFIED_SHA: f22bc2a058f2ce30089dd010f0e16a4a22a1c3e7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify isolated runner, current release, serving source and prior CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$RELEASE_SHA"
+          test "$(git diff --name-only "$RELEASE_SHA" HEAD)" = ".github/workflows/one-shot-certified-android-serving-20261229.yml"
+          git fetch --no-tags origin release/current
+          test "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SHA"
+          git fetch --no-tags origin "$CERTIFIED_SHA"
+          test "$(git rev-parse "$CERTIFIED_SHA^{commit}")" = "$CERTIFIED_SHA"
+          for id in 51598928142 51598928138; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$CERTIFIED_SHA" '.head_sha==$sha and .conclusion=="success"' >/dev/null
+          done
+          # Every changed native/runtime file must be one of the deferred
+          # saved-card quote, exact confirm-payment, and payout-copy changes.
+          # Refuse all unrelated changes, including build/native config and dependencies.
+          actual="$(git diff --name-only "$CERTIFIED_SHA" "$RELEASE_SHA" | LC_ALL=C sort)"
+          printf '%s\n' "$actual" | while IFS= read -r file; do
+            case "$file" in
+              backend/*|docs/*|infra/*|.github/workflows/*|AGENTS.md|PROJECT-LEDGER.md|src/backend/dispatch.ts|src/backend/fares.ts|src/backend/payments.ts|src/i18n/de.ts|src/i18n/en.ts|src/i18n/es.ts|src/i18n/fr.ts|src/i18n/it.ts|src/state/RideContext.tsx) ;;
+              *) echo "::error::Unexpected current-to-serving source difference: $file"; exit 1;;
+            esac
+          done
+          actual_native="$(git diff --name-only "$CERTIFIED_SHA" "$RELEASE_SHA" -- src app android ios plugins assets locales app.json app.config.js eas.json package.json package-lock.json | LC_ALL=C sort)"
+          expected="$(printf '%s\n' src/backend/dispatch.ts src/backend/fares.ts src/backend/payments.ts src/i18n/de.ts src/i18n/en.ts src/i18n/es.ts src/i18n/fr.ts src/i18n/it.ts src/state/RideContext.tsx | LC_ALL=C sort)"
+          test "$actual_native" = "$expected"
+          echo 'PASS: only the identified deferred nine native-source differences; preserve the exact serving source and live feature gates.'
+          git checkout --detach "$CERTIFIED_SHA"
+          test "$(git rev-parse HEAD)" = "$CERTIFIED_SHA"
+          test -z "$(git status --porcelain)"
+          node - <<'NODE'
+          const app=require('./app.json').expo,eas=require('./eas.json');
+          if(app.android.package!=='com.americanrider.app') throw Error('Wrong Android identity');
+          if(app.owner!=='american-rider'||app.extra.eas.projectId!=='00931e42-3ff9-4eca-88d0-04d677953bbb') throw Error('Wrong Expo project');
+          if(eas.build.production.distribution==='internal'||eas.build.production.android?.buildType==='apk'||eas.build.production.android?.resourceClass||eas.build.production.resourceClass) throw Error('Not the existing standard production bundle profile');
+          NODE
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Authenticate Expo and confirm access to the existing project (no build)
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$EXPO_TOKEN" || { echo "::error::EXPO_TOKEN is not configured."; exit 1; }
+          npx --yes eas-cli@latest whoami
+          npx --yes eas-cli@latest project:info
+          echo 'PASS: Expo CLI authenticated and authorized project lookup succeeded.'
+      - name: Install exact pinned dependencies and run existing release tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          node scripts/prelaunch-synthetic-acceptance.cjs
+          node backend/android-location-consent.test.js
+          test "$(git rev-parse HEAD)" = "$CERTIFIED_SHA"
+          test -z "$(git status --porcelain)"
+      - name: Verify real production API using its exact serving source (read-only)
+        run: node scripts/verify-store-cloudrun-api.cjs
+      - name: Build exactly one signed Android AAB using existing free allowance
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CERTIFIED_SHA"
+          test -z "$(git status --porcelain)"
+          # Android only, standard production profile, no submission or account/credential changes.
+          npx --yes eas-cli@latest build --platform android --profile production --non-interactive --wait --json > "$RUNNER_TEMP/ar-eas-android.json"
+          node - "$RUNNER_TEMP/ar-eas-android.json" <<'NODE'
+          const fs=require('node:fs'),raw=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          const b=Array.isArray(raw)?raw[0]:raw;
+          if(!b?.id||String(b.platform).toLowerCase()!=='android'||String(b.status).toLowerCase()!=='finished') throw Error('EAS did not report a completed Android build');
+          if(b.gitCommitHash&&b.gitCommitHash!==process.env.CERTIFIED_SHA) throw Error('EAS source hash mismatch');
+          if(b.distribution&&String(b.distribution).toLowerCase()!=='store') throw Error('EAS distribution mismatch');
+          const url=b.artifacts?.buildUrl||b.artifacts?.applicationArchiveUrl;
+          if(typeof url!=='string'||!url.startsWith('https://')) throw Error('No verified AAB download URL');
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/ar-eas-artifact-url',url,{mode:0o600});
+          fs.appendFileSync(process.env.GITHUB_ENV,'EAS_BUILD_ID='+b.id+'\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'### Signed Android build completed\nExact production-compatible mobile source: '+process.env.CERTIFIED_SHA+'\nEAS build ID: '+b.id+'\n');
+          console.log('Android EAS build finished:',b.id);
+          NODE
+      - name: Verify AAB bytes, signature, Android package, SDK and 16 KB alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          aab="$RUNNER_TEMP/american-rider.aab"
+          # Keep the private signed-download URL and binary out of public Actions artifacts/logs.
+          curl --fail --silent --show-error --location --output "$aab" "$(cat "$RUNNER_TEMP/ar-eas-artifact-url")"
+          test -s "$aab"
+          jarsigner -verify "$aab" > "$RUNNER_TEMP/ar-signature.txt" 2>&1
+          grep -F 'jar verified.' "$RUNNER_TEMP/ar-signature.txt" >/dev/null
+          if grep -qi 'contains unsigned entries' "$RUNNER_TEMP/ar-signature.txt"; then echo 'Unsigned entries in AAB'; exit 1; fi
+          keytool -printcert -jarfile "$aab" | grep 'SHA256:' | tee "$RUNNER_TEMP/ar-signing-cert.txt"
+          curl --fail --silent --show-error --location -o "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$aab"
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$aab" > "$RUNNER_TEMP/ar-manifest.xml"
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump config --bundle="$aab" > "$RUNNER_TEMP/ar-bundle-config.txt"
+          python3 - "$RUNNER_TEMP/ar-manifest.xml" "$aab" <<'PY'
+          import sys, xml.etree.ElementTree as ET, zipfile, struct
+          root=ET.parse(sys.argv[1]).getroot()
+          ns='{http://schemas.android.com/apk/res/android}'
+          sdk=root.find('uses-sdk')
+          assert root.attrib['package']=='com.americanrider.app', 'Wrong package'
+          target=int(sdk.attrib[ns+'targetSdkVersion'])
+          assert target>=36, 'Google Play target API below 36'
+          print('Package:',root.attrib['package'],'versionName:',root.attrib.get(ns+'versionName'),'versionCode:',root.attrib.get(ns+'versionCode'),'targetSdkVersion:',target)
+          with zipfile.ZipFile(sys.argv[2]) as z:
+            names=[n for n in z.namelist() if '/lib/arm64-v8a/' in n and n.endswith('.so') or '/lib/x86_64/' in n and n.endswith('.so')]
+            assert any('/lib/arm64-v8a/' in n for n in names), 'No arm64 native libraries found'
+            for name in names:
+              b=z.read(name)
+              assert b[:4]==b'\x7fELF' and b[4]==2 and b[5]==1, 'Unexpected ELF: '+name
+              off=struct.unpack_from('<Q',b,32)[0]
+              ent,n=struct.unpack_from('<HH',b,54)
+              for i in range(n):
+                p=off+i*ent
+                if struct.unpack_from('<I',b,p)[0]==1:
+                  align=struct.unpack_from('<Q',b,p+48)[0]
+                  assert align>=16384, 'Incompatible 16KB ELF LOAD alignment: '+name
+            print('16 KB ELF alignment validated for',len(names),'64-bit libraries')
+          PY
+          grep -F 'PAGE_ALIGNMENT_16K' "$RUNNER_TEMP/ar-bundle-config.txt"
+          sha="$(sha256sum "$aab" | cut -d' ' -f1)"
+          printf 'AAB SHA-256: %s\n' "$sha"
+          printf '### Verified bundle\nAAB SHA-256: %s\nPackage: com.americanrider.app\nSignature, manifest, target API >=36, bundletool and 16 KB alignment checks passed.\nArtifact retained by EAS; no Play upload or iOS change.\n' "$sha" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary artifact and private URL
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/ar-eas-artifact-url" "$RUNNER_TEMP/ar-eas-android.json" "$RUNNER_TEMP/american-rider.aab"
