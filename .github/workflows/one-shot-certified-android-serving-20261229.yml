@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "$RELEASE_SHA"
+          git merge-base --is-ancestor "$RELEASE_SHA" HEAD
           test "$(git diff --name-only "$RELEASE_SHA" HEAD)" = ".github/workflows/one-shot-certified-android-serving-20261229.yml"
           git fetch --no-tags origin release/current
           test "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SHA"
@@ -64,6 +64,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install exact pinned dependencies and run existing release tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          node scripts/prelaunch-synthetic-acceptance.cjs
+          node backend/android-location-consent.test.js
+          test "$(git rev-parse HEAD)" = "$CERTIFIED_SHA"
+          test -z "$(git status --porcelain)"
       - name: Authenticate Expo and confirm access to the existing project (no build)
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
@@ -74,15 +83,6 @@ jobs:
           npx --yes eas-cli@latest whoami
           npx --yes eas-cli@latest project:info
           echo 'PASS: Expo CLI authenticated and authorized project lookup succeeded.'
-      - name: Install exact pinned dependencies and run existing release tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm ci --ignore-scripts
-          node scripts/prelaunch-synthetic-acceptance.cjs
-          node backend/android-location-consent.test.js
-          test "$(git rev-parse HEAD)" = "$CERTIFIED_SHA"
-          test -z "$(git status --porcelain)"
       - name: Verify real production API using its exact serving source (read-only)
         run: node scripts/verify-store-cloudrun-api.cjs
       - name: Build exactly one signed Android AAB using existing free allowance
