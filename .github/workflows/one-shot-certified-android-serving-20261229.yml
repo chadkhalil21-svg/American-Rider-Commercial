@@ -69,6 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --ignore-scripts
+          npm ci --prefix backend --ignore-scripts
           node scripts/prelaunch-synthetic-acceptance.cjs
           node backend/android-location-consent.test.js
           test "$(git rev-parse HEAD)" = "$CERTIFIED_SHA"
