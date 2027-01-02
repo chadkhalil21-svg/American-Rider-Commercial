@@ -20,6 +20,33 @@ for (const route of pages) {
   assert.match(html,/href="\/assets\/site.css"/,route+" shared CSS");
 }
 const home=page();
+const googleVerification='<meta name="google-site-verification" content="wODHNsxzu8PoK8tKbcJTkz5IT5dvhEUizDGFegji5x0" />';
+assert.ok(home.split("</head>")[0].includes(googleVerification),"Exact Google ownership verification tag in homepage head");
+assert.equal(home.split(googleVerification).length,2,"One verification tag on the homepage");
+for(const route of [...pages.filter(Boolean),"about","download","founder","recruiters/portal","recruitment/accept","terms/es","privacy/fr"]){
+  assert.ok(!page(route).includes('name="google-site-verification"'),"Verification tag belongs only on canonical homepage");
+}
+
+const expectedIcon=fs.readFileSync(path.join(repo,"assets","icon.png"));
+const favicon=fs.readFileSync(path.join(root,"favicon.png"));
+assert.deepEqual(favicon,expectedIcon,"Website icon must match the unmodified app emblem");
+assert.equal(favicon.readUInt32BE(16),favicon.readUInt32BE(20),"Square favicon");
+assert.ok(favicon.readUInt32BE(16)>=48,"Favicon large enough for search");
+assert.match(home,/<link rel="icon" href="\/favicon\.png" type="image\/png">/);
+const data=JSON.parse(home.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
+assert.equal(data["@type"],"WebSite");
+assert.equal(data.name,"American Rider");
+assert.equal(data.url,"https://americanrider.tech/");
+assert.equal(data.publisher.logo,"https://americanrider.tech/favicon.png");
+assert.deepEqual(data.publisher.sameAs,["https://www.linkedin.com/company/americanrider-tech/"]);
+assert.ok(!page("company").includes('application/ld+json'),"WebSite data belongs on the canonical homepage");
+assert.match(fs.readFileSync(path.join(root,"robots.txt"),"utf8"),/^Sitemap: https:\/\/americanrider\.tech\/sitemap\.xml$/m);
+const sitemap=fs.readFileSync(path.join(root,"sitemap.xml"),"utf8");
+for(const route of ["founder","recruiters/portal","recruitment/accept"]){
+  assert.match(page(route),/noindex,nofollow/);
+  assert.ok(!sitemap.includes("https://americanrider.tech/"+route+"/"),"Private routes must remain unlisted");
+}
+
 assert.match(home,/American<br>Rider/);
 assert.doesNotMatch(home,/SAFE\.<\/span><span>RELIABLE\.<\/span><span>AMERICAN\./);
 assert.doesNotMatch(home,/99%|Traveler Total|One confirmed Total/,"pricing details should not lead the homepage");
