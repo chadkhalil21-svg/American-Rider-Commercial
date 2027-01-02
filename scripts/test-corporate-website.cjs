@@ -20,6 +20,13 @@ for (const route of pages) {
   assert.match(html,/href="\/assets\/site.css"/,route+" shared CSS");
 }
 const home=page();
+const googleVerification='<meta name="google-site-verification" content="wODHNsxzu8PoK8tKbcJTkz5IT5dvhEUizDGFegji5x0" />';
+assert.ok(home.split("</head>")[0].includes(googleVerification),"Exact Google ownership verification tag in homepage head");
+assert.equal(home.split(googleVerification).length,2,"One verification tag on the homepage");
+for(const route of [...pages.filter(Boolean),"about","download","founder","recruiters/portal","recruitment/accept","terms/es","privacy/fr"]){
+  assert.ok(!page(route).includes('name="google-site-verification"'),"Verification tag belongs only on canonical homepage");
+}
+
 const expectedIcon=fs.readFileSync(path.join(repo,"assets","icon.png"));
 const favicon=fs.readFileSync(path.join(root,"favicon.png"));
 assert.deepEqual(favicon,expectedIcon,"Website icon must match the unmodified app emblem");
